@@ -73,10 +73,28 @@
 <body>
   <a class="skip-link" href="#thuc-don">Chuyển đến Thực đơn</a>
 
+  <!-- Live Announcement Bar (controlled by thong_bao_dau_trang in Google Sheets) -->
+  <div class="announcement-bar" id="announcementBar" hidden>
+    <div class="container announcement-bar__inner">
+      <p class="announcement-bar__text" id="announcementBarText"></p>
+    </div>
+  </div>
+
+  <!-- Live Google Sheets Preview Banner (only when opened via ?sheet=... from quan-tri.html) -->
+  <div class="preview-sheet-bar" id="previewSheetBar" hidden>
+    <div class="container sample-bar__inner">
+      <p class="sample-bar__text" id="previewSheetBarText"></p>
+      <a href="quan-tri.html" class="sample-bar__close">Quay lại trang Quản trị →</a>
+    </div>
+  </div>
+
   <!-- Optional Sample Data Notice Bar (auto-hidden when isSampleData: false) -->
   <div class="sample-bar" id="sampleBar" hidden>
     <div class="container sample-bar__inner">
-      <p class="sample-bar__text" id="sampleBarText"></p>
+      <p class="sample-bar__text">
+        <span id="sampleBarText"></span>
+        <a href="quan-tri.html" class="sample-bar__link">Cài đặt Google Sheets →</a>
+      </p>
       <button type="button" class="sample-bar__close" id="sampleBarClose" aria-label="Ẩn thông báo">
         Ẩn thông báo ✕
       </button>
@@ -614,6 +632,7 @@
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="data/site-data.js"></script>
+  <script src="assets/js/sheets-sync.js"></script>
   <script src="assets/js/app.js"></script>
 </body>
 </html>

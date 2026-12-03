@@ -1,28 +1,33 @@
 /**
  * Diệu Tâm Chay — Interactive Client Logic (dieutamchay.com)
- * Zero dependencies · Driven entirely by data/site-data.js
+ * Zero dependencies · Supports fallback data/site-data.js + live Google Sheets sync
  */
 (function () {
   "use strict";
 
-  const DATA = window.DIEU_TAM_DATA;
-  if (!DATA) return;
+  const BASE_DATA = window.DIEU_TAM_DATA;
+  if (!BASE_DATA) return;
+
+  let DATA = BASE_DATA;
 
   const STORAGE_KEY_TRAY = "dieutamchay_tray_v1";
   const STORAGE_KEY_NOTICE = "dieutamchay_hide_sample_bar";
+  const FALLBACK_IMAGE = "assets/images/hero-feast.jpg";
 
   const state = {
     category: "all",
     tag: "all",
     search: "",
-    tray: loadTray()
+    tray: loadTray(),
+    eventsBound: false,
+    reservationInitialized: false
   };
 
   /* ------------------------------------------------------------------------
      Helpers
      ------------------------------------------------------------------------ */
   function formatVND(amount) {
-    return new Intl.NumberFormat("vi-VN").format(amount) + "đ";
+    return new Intl.NumberFormat("vi-VN").format(amount || 0) + "đ";
   }
 
   function normalizeVietnamese(text) {
@@ -49,6 +54,13 @@
   function getTelUrl() {
     const num = (DATA.contact.phoneRaw || "").replace(/\D/g, "");
     return num ? "tel:" + num : "#lien-he";
+  }
+
+  function resolveImg(src) {
+    if (window.DieuTamSheets && typeof window.DieuTamSheets.normalizeImageUrl === "function") {
+      return window.DieuTamSheets.normalizeImageUrl(src, FALLBACK_IMAGE);
+    }
+    return src || FALLBACK_IMAGE;
   }
 
   function loadTray() {
@@ -130,6 +142,15 @@
      Hydrate Static Bindings & Content Sections
      ------------------------------------------------------------------------ */
   function hydrateBindings() {
+    if (DATA.brand && DATA.brand.name) {
+      document.title =
+        DATA.brand.name +
+        " — " +
+        (DATA.brand.tagline || "Ẩm Thực Chay Thanh Tịnh") +
+        " | " +
+        (DATA.brand.domain || "dieutamchay.com");
+    }
+
     document.querySelectorAll("[data-bind]").forEach(function (el) {
       const val = getNested(DATA, el.getAttribute("data-bind"));
       if (val) el.textContent = val;
@@ -150,7 +171,9 @@
     if (heroTitle) heroTitle.textContent = DATA.brand.heroTitle;
 
     const heroImage = document.getElementById("heroImage");
-    if (heroImage && DATA.brand.heroImage) heroImage.src = DATA.brand.heroImage;
+    if (heroImage && DATA.brand.heroImage) {
+      heroImage.src = resolveImg(DATA.brand.heroImage);
+    }
 
     const heroHighlights = document.getElementById("heroHighlights");
     if (heroHighlights && Array.isArray(DATA.brand.heroHighlights)) {
@@ -176,7 +199,9 @@
     if (storyTitle) storyTitle.textContent = DATA.story.title;
 
     const spaceImage = document.getElementById("spaceImage");
-    if (spaceImage && DATA.story.spaceImage) spaceImage.src = DATA.story.spaceImage;
+    if (spaceImage && DATA.story.spaceImage) {
+      spaceImage.src = resolveImg(DATA.story.spaceImage);
+    }
 
     const storyParagraphs = document.getElementById("storyParagraphs");
     if (storyParagraphs && Array.isArray(DATA.story.paragraphs)) {
@@ -225,31 +250,40 @@
     if (openMapsBtn) openMapsBtn.href = DATA.contact.googleMapsUrl;
 
     const googleMapIframe = document.getElementById("googleMapIframe");
-    if (googleMapIframe) googleMapIframe.src = DATA.contact.googleMapsEmbedUrl;
+    if (googleMapIframe && googleMapIframe.getAttribute("data-loaded-src") !== DATA.contact.googleMapsEmbedUrl) {
+      googleMapIframe.src = DATA.contact.googleMapsEmbedUrl;
+      googleMapIframe.setAttribute("data-loaded-src", DATA.contact.googleMapsEmbedUrl);
+    }
 
     const footerYear = document.getElementById("footerYear");
     if (footerYear) footerYear.textContent = String(new Date().getFullYear());
 
+    // Live announcement bar (from Google Sheets thong_bao_dau_trang)
+    const announcementBar = document.getElementById("announcementBar");
+    const announcementBarText = document.getElementById("announcementBarText");
+    if (announcementBar && announcementBarText) {
+      const msg = (DATA.announcementText || "").trim();
+      if (msg) {
+        announcementBarText.textContent = msg;
+        announcementBar.hidden = false;
+      } else {
+        announcementBar.hidden = true;
+      }
+    }
+
     // Sample notice bar
     const sampleBar = document.getElementById("sampleBar");
     const sampleBarText = document.getElementById("sampleBarText");
-    const sampleBarClose = document.getElementById("sampleBarClose");
-    if (sampleBar && DATA.isSampleData) {
+    if (sampleBar && sampleBarText) {
       let dismissed = false;
       try {
         dismissed = sessionStorage.getItem(STORAGE_KEY_NOTICE) === "1";
       } catch (e) {}
-      if (!dismissed) {
+      if (DATA.isSampleData && !dismissed) {
         sampleBarText.textContent = DATA.sampleNoticeText;
         sampleBar.hidden = false;
-      }
-      if (sampleBarClose) {
-        sampleBarClose.addEventListener("click", function () {
-          sampleBar.hidden = true;
-          try {
-            sessionStorage.setItem(STORAGE_KEY_NOTICE, "1");
-          } catch (e) {}
-        });
+      } else {
+        sampleBar.hidden = true;
       }
     }
   }
@@ -257,22 +291,53 @@
   /* ------------------------------------------------------------------------
      Signature Dishes & Full Interactive Menu
      ------------------------------------------------------------------------ */
+  function attachImageFallbacks(container) {
+    if (!container) return;
+    container.querySelectorAll("img").forEach(function (img) {
+      img.addEventListener(
+        "error",
+        function () {
+          if (img.getAttribute("data-fallback-applied") === "1") return;
+          img.setAttribute("data-fallback-applied", "1");
+          img.src = FALLBACK_IMAGE;
+        },
+        { once: true }
+      );
+    });
+  }
+
   function renderSignatureDishes() {
     const grid = document.getElementById("signatureGrid");
     if (!grid) return;
 
-    const featured = DATA.menuItems.filter(function (item) {
-      return item.featured;
-    }).slice(0, 6);
+    const featured = DATA.menuItems
+      .filter(function (item) {
+        return item.featured && item.status !== "hidden";
+      })
+      .slice(0, 6);
 
     grid.innerHTML = featured
       .map(function (item) {
+        const isSoldOut = item.status === "out_of_stock";
         const qty = state.tray[item.id] || 0;
+        const badgeHtml = isSoldOut
+          ? '<span class="sig-card__badge sig-card__badge--soldout">Tạm hết hôm nay</span>'
+          : '<span class="sig-card__badge">Món đặc sắc</span>';
+        const btnHtml = isSoldOut
+          ? '<button type="button" class="add-btn is-disabled" disabled>Tạm hết</button>'
+          : '<button type="button" class="add-btn' +
+            (qty > 0 ? " is-in-tray" : "") +
+            '" data-add-item="' +
+            escapeHtml(item.id) +
+            '">' +
+            (qty > 0 ? "✓ Đã chọn (" + qty + ")" : "+ Chọn món") +
+            "</button>";
+
         return (
-          '<article class="sig-card reveal">' +
+          '<article class="sig-card reveal' + (isSoldOut ? " is-sold-out" : "") + '">' +
           '<div class="sig-card__media">' +
-          '<img src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(item.name) + '" loading="lazy" />' +
-          '<span class="sig-card__badge">Món đặc sắc</span>' +
+          '<img src="' + escapeHtml(resolveImg(item.image)) + '" alt="' + escapeHtml(item.name) + '" loading="lazy" />' +
+          badgeHtml +
           "</div>" +
           '<div class="sig-card__body">' +
           '<h3 class="sig-card__title">' + escapeHtml(item.name) + "</h3>" +
@@ -282,20 +347,26 @@
           '<span class="price-block__amount">' + formatVND(item.price) + "</span>" +
           '<span class="price-block__unit">' + escapeHtml(item.unit) + "</span>" +
           "</div>" +
-          '<button type="button" class="add-btn' + (qty > 0 ? " is-in-tray" : "") + '" data-add-item="' + escapeHtml(item.id) + '">' +
-          (qty > 0 ? "✓ Đã chọn (" + qty + ")" : "+ Chọn món") +
-          "</button>" +
+          btnHtml +
           "</div>" +
           "</div>" +
           "</article>"
         );
       })
       .join("");
+
+    attachImageFallbacks(grid);
   }
 
   function renderMenuTabs() {
     const tabsEl = document.getElementById("menuTabs");
     if (!tabsEl) return;
+
+    // Reset category to "all" if current category disappeared after live sheet update
+    const exists = DATA.menuCategories.some(function (cat) {
+      return cat.id === state.category;
+    });
+    if (!exists) state.category = "all";
 
     tabsEl.innerHTML = DATA.menuCategories
       .map(function (cat) {
@@ -322,8 +393,11 @@
     if (!grid) return;
 
     const query = normalizeVietnamese(state.search);
+    const visibleAll = DATA.menuItems.filter(function (item) {
+      return item.status !== "hidden";
+    });
 
-    const filtered = DATA.menuItems.filter(function (item) {
+    const filtered = visibleAll.filter(function (item) {
       if (state.category !== "all" && item.category !== state.category) return false;
       if (state.tag !== "all" && !(item.tags || []).includes(state.tag)) return false;
       if (query) {
@@ -334,7 +408,7 @@
     });
 
     if (countEl) {
-      countEl.textContent = "Đang hiển thị " + filtered.length + " / " + DATA.menuItems.length + " món chay";
+      countEl.textContent = "Đang hiển thị " + filtered.length + " / " + visibleAll.length + " món chay";
     }
 
     if (filtered.length === 0) {
@@ -347,18 +421,31 @@
 
     grid.innerHTML = filtered
       .map(function (item) {
+        const isSoldOut = item.status === "out_of_stock";
         const qty = state.tray[item.id] || 0;
-        const tagsHtml = (item.tags || [])
-          .map(function (t) {
-            const meta = getTagMeta(t);
-            return meta ? '<span class="tag-pill ' + meta.cls + '">' + meta.label + "</span>" : "";
-          })
-          .join("");
+        const tagsHtml =
+          (isSoldOut ? '<span class="tag-pill tag-pill--soldout">Tạm hết hôm nay</span>' : "") +
+          (item.tags || [])
+            .map(function (t) {
+              const meta = getTagMeta(t);
+              return meta ? '<span class="tag-pill ' + meta.cls + '">' + meta.label + "</span>" : "";
+            })
+            .join("");
+
+        const btnHtml = isSoldOut
+          ? '<button type="button" class="add-btn is-disabled" disabled>Tạm hết</button>'
+          : '<button type="button" class="add-btn' +
+            (qty > 0 ? " is-in-tray" : "") +
+            '" data-add-item="' +
+            escapeHtml(item.id) +
+            '">' +
+            (qty > 0 ? "✓ Đã chọn (" + qty + ")" : "+ Chọn món") +
+            "</button>";
 
         return (
-          '<article class="dish-card">' +
+          '<article class="dish-card' + (isSoldOut ? " is-sold-out" : "") + '">' +
           '<div class="dish-card__thumb">' +
-          '<img src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(item.name) + '" loading="lazy" />' +
+          '<img src="' + escapeHtml(resolveImg(item.image)) + '" alt="' + escapeHtml(item.name) + '" loading="lazy" />' +
           "</div>" +
           '<div class="dish-card__content">' +
           '<div class="dish-card__top">' +
@@ -371,15 +458,15 @@
           '<span class="price-block__amount">' + formatVND(item.price) + "</span>" +
           '<span class="price-block__unit">' + escapeHtml(item.unit) + "</span>" +
           "</div>" +
-          '<button type="button" class="add-btn' + (qty > 0 ? " is-in-tray" : "") + '" data-add-item="' + escapeHtml(item.id) + '">' +
-          (qty > 0 ? "✓ Đã chọn (" + qty + ")" : "+ Chọn món") +
-          "</button>" +
+          btnHtml +
           "</div>" +
           "</div>" +
           "</article>"
         );
       })
       .join("");
+
+    attachImageFallbacks(grid);
   }
 
   /* ------------------------------------------------------------------------
@@ -443,9 +530,21 @@
     });
   }
 
+  function pruneUnavailableTrayItems() {
+    let changed = false;
+    Object.keys(state.tray).forEach(function (id) {
+      const item = findMenuItemById(id);
+      if (!item || item.status === "out_of_stock" || item.status === "hidden") {
+        delete state.tray[id];
+        changed = true;
+      }
+    });
+    if (changed) saveTray();
+  }
+
   function addItemToTray(id) {
     const item = findMenuItemById(id);
-    if (!item) return;
+    if (!item || item.status === "out_of_stock" || item.status === "hidden") return;
     state.tray[id] = (state.tray[id] || 0) + 1;
     saveTray();
     updateTrayUI();
@@ -492,7 +591,7 @@
     const entries = Object.keys(state.tray)
       .map(function (id) {
         const item = findMenuItemById(id);
-        return item ? { item: item, qty: state.tray[id] } : null;
+        return item && item.status !== "out_of_stock" ? { item: item, qty: state.tray[id] } : null;
       })
       .filter(Boolean);
 
@@ -533,7 +632,7 @@
     const entries = Object.keys(state.tray)
       .map(function (id) {
         const item = findMenuItemById(id);
-        return item ? { item: item, qty: state.tray[id] } : null;
+        return item && item.status !== "out_of_stock" ? { item: item, qty: state.tray[id] } : null;
       })
       .filter(Boolean);
 
@@ -610,6 +709,9 @@
      Reservation Form Logic
      ------------------------------------------------------------------------ */
   function initReservationForm() {
+    if (state.reservationInitialized) return;
+    state.reservationInitialized = true;
+
     const form = document.getElementById("reservationForm");
     const dateInput = document.getElementById("resDate");
     const timeSelect = document.getElementById("resTime");
@@ -620,7 +722,6 @@
 
     if (!form) return;
 
-    // Default date = today
     const now = new Date();
     const yyyy = now.getFullYear();
     const mm = String(now.getMonth() + 1).padStart(2, "0");
@@ -714,6 +815,20 @@
      Event Delegation & Navigation Polish
      ------------------------------------------------------------------------ */
   function bindEvents() {
+    if (state.eventsBound) return;
+    state.eventsBound = true;
+
+    const sampleBar = document.getElementById("sampleBar");
+    const sampleBarClose = document.getElementById("sampleBarClose");
+    if (sampleBar && sampleBarClose) {
+      sampleBarClose.addEventListener("click", function () {
+        sampleBar.hidden = true;
+        try {
+          sessionStorage.setItem(STORAGE_KEY_NOTICE, "1");
+        } catch (e) {}
+      });
+    }
+
     // Menu category tabs
     const tabsEl = document.getElementById("menuTabs");
     if (tabsEl) {
@@ -789,7 +904,6 @@
         });
         if (!combo) return;
 
-        // Pre-fill reservation note & scroll smoothly to reservation card + copy combo text
         const noteField = document.getElementById("resNote");
         if (noteField) {
           noteField.value = "Đặt trước " + combo.name + " (" + combo.serving + " — " + formatVND(combo.price) + ")";
@@ -896,8 +1010,11 @@
     onScroll();
   }
 
+  let revealObserver = null;
   function initRevealObserver() {
-    const items = document.querySelectorAll(".reveal");
+    const items = document.querySelectorAll(".reveal:not(.is-visible)");
+    if (items.length === 0) return;
+
     if (!("IntersectionObserver" in window)) {
       items.forEach(function (el) {
         el.classList.add("is-visible");
@@ -905,34 +1022,95 @@
       return;
     }
 
-    const observer = new IntersectionObserver(
-      function (entries) {
-        entries.forEach(function (entry) {
-          if (entry.isIntersecting) {
-            entry.target.classList.add("is-visible");
-            observer.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.12, rootMargin: "0px 0px -30px 0px" }
-    );
+    if (!revealObserver) {
+      revealObserver = new IntersectionObserver(
+        function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              entry.target.classList.add("is-visible");
+              revealObserver.unobserve(entry.target);
+            }
+          });
+        },
+        { threshold: 0.1, rootMargin: "0px 0px -24px 0px" }
+      );
+    }
 
     items.forEach(function (el) {
-      observer.observe(el);
+      revealObserver.observe(el);
     });
   }
 
   /* ------------------------------------------------------------------------
-     Bootstrap
+     Render All & Live Google Sheets Sync
      ------------------------------------------------------------------------ */
-  hydrateBindings();
-  renderSignatureDishes();
-  renderMenuTabs();
-  renderMenuGrid();
-  renderCombos();
-  renderTestimonials();
-  updateTrayUI();
-  initReservationForm();
-  bindEvents();
-  initRevealObserver();
+  function renderAll(nextData) {
+    DATA = nextData || BASE_DATA;
+    pruneUnavailableTrayItems();
+    hydrateBindings();
+    renderSignatureDishes();
+    renderMenuTabs();
+    renderMenuGrid();
+    renderCombos();
+    renderTestimonials();
+    updateTrayUI();
+    initReservationForm();
+    bindEvents();
+    initRevealObserver();
+  }
+
+  async function syncFromGoogleSheets() {
+    if (!window.DieuTamSheets) return;
+
+    const params = new URLSearchParams(window.location.search);
+    const previewSheetParam = params.get("sheet") || "";
+    const previewCsvBase = params.get("csv_base") || "";
+    const configuredId = window.DieuTamSheets.extractSheetId(
+      previewSheetParam || (BASE_DATA.googleSheets && BASE_DATA.googleSheets.sheetId) || ""
+    );
+
+    if (!configuredId && !previewCsvBase) return;
+
+    // 1. Instant first paint from local cache if available (non-preview mode)
+    if (configuredId && !previewSheetParam && !previewCsvBase) {
+      const cached = window.DieuTamSheets.loadCachedData(configuredId);
+      if (cached) {
+        renderAll(cached);
+      }
+    }
+
+    // 2. Live fetch in background
+    const result = await window.DieuTamSheets.fetchLiveSheetData(BASE_DATA, {
+      sheetId: configuredId,
+      customBaseUrl: previewCsvBase,
+      skipCache: Boolean(previewSheetParam || previewCsvBase)
+    });
+
+    if (result.ok && result.data) {
+      renderAll(result.data);
+
+      if (previewSheetParam || previewCsvBase) {
+        const bar = document.getElementById("previewSheetBar");
+        const barText = document.getElementById("previewSheetBarText");
+        if (bar && barText) {
+          const visibleCount = (result.stats.menuVisible || 0) + (result.stats.menuOutOfStock || 0);
+          barText.textContent =
+            "Chế độ xem thử Google Sheets: Đã nạp thành công " +
+            visibleCount +
+            " món (" +
+            (result.stats.menuOutOfStock || 0) +
+            " tạm hết, " +
+            (result.stats.menuHidden || 0) +
+            " đang ẩn).";
+          bar.hidden = false;
+        }
+      }
+    } else if (previewSheetParam || previewCsvBase) {
+      showToast("Không tải được dữ liệu từ Google Sheets xem thử — kiểm tra quyền chia sẻ 'Bất kỳ ai có liên kết - Người xem'.");
+    }
+  }
+
+  // Bootstrap initial render immediately (0ms delay), then sync live Google Sheets
+  renderAll(BASE_DATA);
+  syncFromGoogleSheets();
 })();

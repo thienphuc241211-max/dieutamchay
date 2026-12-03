@@ -1,13 +1,14 @@
 # Diệu Tâm Chay — Website Chính Thức (`dieutamchay.com`)
 
-Website giới thiệu nhà hàng ẩm thực chay thanh tịnh **Diệu Tâm Chay**, triển khai miễn phí qua **GitHub Pages** gắn tên miền riêng `dieutamchay.com`.
+Website giới thiệu nhà hàng ẩm thực chay thanh tịnh **Diệu Tâm Chay**, triển khai miễn phí qua **GitHub Pages** gắn tên miền riêng `dieutamchay.com` và **quản trị nội dung trực tiếp bằng Google Sheets**.
 
 ## Tính năng nổi bật
 
-- **Giao diện tĩnh thuần HTML/CSS/JS** — tải cực nhanh, tối ưu di động, không cần bước build phức tạp.
-- **Một file dữ liệu trung tâm (`data/site-data.js`)** — dễ dàng cập nhật địa chỉ, số Hotline/Zalo, giờ mở cửa, thực đơn, giá món và bản đồ Google Maps.
-- **Thực đơn tương tác**: lọc theo nhóm món, tìm kiếm tiếng Việt không dấu, lọc món *Bán chạy* và *Không ngũ tân*.
-- **Phiếu Chọn Món & Đặt Bàn qua Zalo**: thực khách chọn món hoặc điền form đặt bàn, tự động định dạng tin nhắn gọn đẹp, sao chép và mở thẳng chat Zalo của quán.
+- **Quản trị trực tiếp bằng Google Sheets (`ThongTinQuan`, `ThucDon`, `MamCo`, `DanhGia`)**: sửa giá, thêm/ẩn món, gạt trạng thái **Tạm hết hôm nay (`TAM_HET`)**, bật dải thông báo ngày Rằm/Mùng 1 ngay trên điện thoại hoặc máy tính — website cập nhật trong vài giây, có cache và dữ liệu dự phòng trên GitHub nên không bao giờ gián đoạn.
+- **Trang kiểm tra & hướng dẫn quản trị (`quan-tri.html`)**: tải file Excel mẫu, dán link Google Sheet để kiểm tra dữ liệu 4 tab và xem thử trực tiếp trước khi lưu.
+- **Tự động chuyển đổi link ảnh Google Drive**: chỉ cần dán link chia sẻ ảnh Google Drive vào cột `hinh_anh` trên Sheets.
+- **Thực đơn tương tác**: lọc theo danh mục (tự sinh thêm nếu bạn thêm nhóm mới trên Sheets), tìm kiếm tiếng Việt không dấu, lọc món *Bán chạy* và *Không ngũ tân*.
+- **Phiếu Chọn Món & Đặt Bàn qua Zalo**: tự tạo tin nhắn gọn đẹp để sao chép và mở thẳng chat Zalo của quán.
 - **Chuẩn SEO & GitHub Pages**: có sẵn `CNAME`, `.nojekyll`, `robots.txt`, `sitemap.xml`, `404.html`, Open Graph và JSON-LD `Restaurant`.
 
 ---
@@ -16,34 +17,36 @@ Website giới thiệu nhà hàng ẩm thực chay thanh tịnh **Diệu Tâm Ch
 
 ```text
 dieutamchay/
-├── index.html              # Trang chủ hoàn chỉnh
-├── 404.html                # Trang báo lỗi 404 thân thiện
-├── CNAME                   # Tên miền GitHub Pages: dieutamchay.com
-├── .nojekyll               # Tắt Jekyll để GitHub Pages phục vụ trực tiếp
-├── robots.txt              # Cấu hình bot tìm kiếm
-├── sitemap.xml             # Sơ đồ trang web
+├── index.html                    # Trang chủ hoàn chỉnh
+├── quan-tri.html                 # Trang hướng dẫn & kiểm tra kết nối Google Sheets (noindex)
+├── 404.html                      # Trang báo lỗi 404 thân thiện
+├── CNAME                         # Tên miền GitHub Pages: dieutamchay.com
+├── .nojekyll                     # Tắt Jekyll để GitHub Pages phục vụ trực tiếp
+├── robots.txt                    # Cấu hình bot tìm kiếm
+├── sitemap.xml                   # Sơ đồ trang web
 ├── data/
-│   └── site-data.js        # ★ CHỈNH SỬA THÔNG TIN QUÁN & THỰC ĐƠN TẠI ĐÂY
+│   └── site-data.js              # ★ Dán googleSheets.sheetId & dữ liệu dự phòng tại đây
 └── assets/
-    ├── css/styles.css      # Giao diện & responsive
-    ├── js/app.js           # Xử lý thực đơn, phiếu chọn món, đặt bàn
-    └── images/             # Hình ảnh món ăn, không gian & favicon
+    ├── css/styles.css            # Giao diện & responsive
+    ├── js/sheets-sync.js         # Bộ đọc CSV Google Sheets, cache & chuyển link ảnh Drive
+    ├── js/app.js                 # Xử lý thực đơn, phiếu chọn món, đặt bàn, trạng thái hết món
+    ├── downloads/
+    │   └── DieuTamChay_QuanTri_GoogleSheets_Mau.xlsx   # File mẫu 5 tab nhập lên Google Sheets
+    └── images/                   # Hình ảnh món ăn, không gian & favicon
 ```
 
 ---
 
-## 1. Cách cập nhật thông tin thật của quán
+## 1. Quản trị nội dung bằng Google Sheets (4 bước làm 1 lần)
 
-Mở file `data/site-data.js` (trên máy hoặc sửa trực tiếp ngay trên GitHub):
+1. Tải file mẫu [`assets/downloads/DieuTamChay_QuanTri_GoogleSheets_Mau.xlsx`](assets/downloads/DieuTamChay_QuanTri_GoogleSheets_Mau.xlsx) lên Google Drive → chuột phải chọn **Mở bằng Google Trang tính** → vào **Tệp → Lưu dưới dạng Google Trang tính**.
+2. Bấm nút **Chia sẻ (Share)** → Quyền truy cập chung chọn **Bất kỳ ai có đường liên kết** → vai trò **Người xem (Viewer)**.
+3. Mở trang `https://dieutamchay.com/quan-tri.html`, dán link Google Sheets để kiểm tra cả 4 tab (`ThongTinQuan`, `ThucDon`, `MamCo`, `DanhGia`) và bấm **Xem thử website với Sheet này**.
+4. Dán `sheetId` vào mục `googleSheets.sheetId` trong file `data/site-data.js` trên GitHub và bấm **Commit changes**.
 
-1. Đổi `isSampleData: true` thành `isSampleData: false` (để ẩn dải thông báo dữ liệu mẫu ở đầu trang).
-2. Cập nhật mục `contact`:
-   - `phoneDisplay`, `phoneRaw`, `zaloNumber`
-   - `addressLine`, `addressNote`
-   - `googleMapsUrl` và `googleMapsEmbedUrl` (lấy từ Google Maps → **Chia sẻ** → **Nhúng bản đồ**)
-   - `hours` (giờ mở cửa ngày thường & ngày Rằm/Mùng 1)
-3. Cập nhật danh sách món trong `menuItems` và mâm cỗ trong `combos`.
-4. Nếu muốn thay ảnh thật của quán, thay các ảnh tương ứng trong `assets/images/` (khuyến nghị tỷ lệ 4:3, dung lượng dưới 300 KB).
+Từ đó về sau, bạn chỉ cần sửa nội dung trực tiếp trên Google Sheets (cả trên app điện thoại):
+- Cột `trang_thai` trong tab `ThucDon`: `CON_MON` (còn bán), `TAM_HET` (hiện nhãn *Tạm hết hôm nay* & khóa nút chọn món), `AN` (ẩn khỏi web).
+- Dòng `thong_bao_dau_trang` trong tab `ThongTinQuan`: điền thông báo lịch Rằm / Mùng 1 / nghỉ lễ (xóa trắng để ẩn).
 
 ---
 
@@ -60,7 +63,7 @@ Mở file `data/site-data.js` (trên máy hoặc sửa trực tiếp ngay trên 
 
 ## 3. Hướng dẫn trỏ DNS tại P.A. Vietnam về GitHub Pages
 
-Đăng nhập trang quản lý tên miền **P.A. Vietnam** (`support.pavietnam.vn` / `dotvn.pavietnam.vn`) cho tên miền `dieutamchay.com`, xóa các bản ghi `A` cũ đang trỏ về `103.169.142.0` (cho `@` và `www`) và thêm đúng **5 bản ghi** sau:
+Đăng nhập trang quản lý tên miền **P.A. Vietnam** cho tên miền `dieutamchay.com`, xóa các bản ghi `A` cũ đang trỏ về `103.169.142.0` (cho `@` và `www`) và thêm đúng **5 bản ghi** sau:
 
 | Tên bản ghi (Host) | Loại (Type) | Giá trị (Value / Points to) |
 | :--- | :--- | :--- |
@@ -70,4 +73,4 @@ Mở file `data/site-data.js` (trên máy hoặc sửa trực tiếp ngay trên 
 | `@` | `A` | `185.199.111.153` |
 | `www` | `CNAME` | `thienphuc241211-max.github.io` |
 
-> **Lưu ý:** Sau khi lưu DNS (thường cập nhật trong 5 – 30 phút), quay lại **GitHub → Settings → Pages**, chờ dấu tích xanh **DNS check successful** rồi bật **Enforce HTTPS** để `https://dieutamchay.com` và `https://www.dieutamchay.com` đều chạy chứng chỉ SSL miễn phí.
+Sau khi lưu DNS (5–30 phút), quay lại **GitHub → Settings → Pages**, chờ **DNS check successful** rồi bật **Enforce HTTPS**.

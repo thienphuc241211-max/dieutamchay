@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Quản Trị Google Sheets — Diệu Tâm Chay</title>
+  <link rel="icon" type="image/svg+xml" href="assets/images/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Lora:wght@600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="assets/css/styles.css" />
+  <style>
+    .admin-page {
+      padding-block: clamp(2.5rem, 5vw, 4rem) 4.5rem;
+    }
+    .admin-hero {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 1.25rem;
+      margin-bottom: 2.25rem;
+      padding-bottom: 1.5rem;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .admin-hero__title {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: clamp(1.75rem, 3vw, 2.35rem);
+      color: var(--brand-primary);
+    }
+    .admin-hero__sub {
+      margin: 0.55rem 0 0;
+      color: var(--ink-secondary);
+      max-width: 62ch;
+    }
+    .admin-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      gap: 1.5rem;
+      align-items: start;
+    }
+    .panel {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: clamp(1.35rem, 3vw, 1.85rem);
+      box-shadow: var(--shadow-sm);
+    }
+    .panel + .panel {
+      margin-top: 1.25rem;
+    }
+    .panel__title {
+      margin: 0 0 0.45rem;
+      font-family: var(--font-display);
+      font-size: 1.25rem;
+      color: var(--brand-primary);
+    }
+    .panel__desc {
+      margin: 0 0 1.25rem;
+      font-size: 0.92rem;
+      color: var(--ink-secondary);
+    }
+    .step-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    .step-item {
+      display: grid;
+      grid-template-columns: 34px minmax(0, 1fr);
+      gap: 0.85rem;
+      align-items: start;
+      padding: 0.95rem 1rem;
+      border-radius: var(--radius-md);
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-subtle);
+    }
+    .step-num {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--brand-primary);
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.9rem;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .step-item h3 {
+      margin: 0 0 0.25rem;
+      font-size: 0.96rem;
+      color: var(--ink-primary);
+    }
+    .step-item p {
+      margin: 0;
+      font-size: 0.86rem;
+      color: var(--ink-secondary);
+      line-height: 1.55;
+    }
+    .step-item .btn {
+      margin-top: 0.65rem;
+    }
+    .tester-form {
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
+    }
+    .tester-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+    }
+    .status-box {
+      margin-top: 1rem;
+      padding: 1rem 1.1rem;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-canvas);
+      font-size: 0.88rem;
+    }
+    .status-box.is-ok {
+      border-color: rgba(35, 110, 66, 0.35);
+      background: rgba(35, 110, 66, 0.06);
+    }
+    .status-box.is-err {
+      border-color: rgba(186, 66, 48, 0.35);
+      background: rgba(186, 66, 48, 0.06);
+    }
+    .tab-checks {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.55rem;
+      margin: 0.85rem 0;
+    }
+    .tab-check {
+      padding: 0.55rem 0.75rem;
+      border-radius: 10px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.83rem;
+    }
+    .tab-check strong {
+      display: block;
+      color: var(--ink-primary);
+    }
+    .tab-check--ok strong::before {
+      content: "✓ ";
+      color: #1f6b3e;
+    }
+    .tab-check--err strong::before {
+      content: "✕ ";
+      color: #a12f1d;
+    }
+    .code-snippet {
+      margin: 0.75rem 0;
+      padding: 0.8rem 0.95rem;
+      border-radius: 10px;
+      background: #1d3329;
+      color: #f7f3ea;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.84rem;
+      overflow-x: auto;
+    }
+    .cheat-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.86rem;
+    }
+    .cheat-table th,
+    .cheat-table td {
+      text-align: left;
+      padding: 0.65rem 0.5rem;
+      border-bottom: 1px solid var(--border-subtle);
+      vertical-align: top;
+    }
+    .cheat-table th {
+      color: var(--brand-primary);
+      font-weight: 600;
+      width: 34%;
+    }
+    .badge-inline {
+      display: inline-block;
+      padding: 0.14rem 0.5rem;
+      border-radius: 6px;
+      background: var(--bg-tinted);
+      border: 1px solid var(--border-strong);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--brand-primary);
+    }
+    .current-config {
+      padding: 0.85rem 1rem;
+      border-radius: 12px;
+      background: var(--bg-tinted);
+      font-size: 0.86rem;
+      color: var(--ink-secondary);
+      margin-bottom: 1rem;
+    }
+    @media (max-width: 960px) {
+      .admin-grid,
+      .tab-checks {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header__inner">
+      <a href="index.html" class="brand" aria-label="Về trang chủ Diệu Tâm Chay">
+        <span class="brand__emblem" aria-hidden="true">
+          <svg viewBox="0 0 48 48" fill="none">
+            <circle cx="24" cy="24" r="21" stroke="currentColor" stroke-opacity="0.28" stroke-width="1.2"/>
+            <path d="M24 9.5C27.8 15.6 29.8 21.1 29.8 26.6C29.8 30.8 27.3 34.1 24 35.1C20.7 34.1 18.2 30.8 18.2 26.6C18.2 21.1 20.2 15.6 24 9.5Z" fill="currentColor"/>
+            <path d="M24 35.1C18.8 34.2 14.1 31.1 11.7 26.3C10.6 24.1 10.3 21.5 10.8 19.1C14.3 20.2 17.5 23.1 19.4 27" stroke="#B87D4B" stroke-width="1.8" stroke-linecap="round"/>
+            <path d="M24 35.1C29.2 34.2 33.9 31.1 36.3 26.3C37.4 24.1 37.7 21.5 37.2 19.1C33.7 20.2 30.5 23.1 28.6 27" stroke="#B87D4B" stroke-width="1.8" stroke-linecap="round"/>
+            <path d="M16 38.2C18.6 37.2 21.2 36.7 24 36.7C26.8 36.7 29.4 37.2 32 38.2" stroke="#B87D4B" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span class="brand__text">
+          <span class="brand__name">Diệu Tâm Chay</span>
+          <span class="brand__tagline">Cổng Quản Trị Google Sheets</span>
+        </span>
+      </a>
+
+      <div class="header__actions">
+        <a href="index.html" class="btn btn--outline btn--sm">← Về trang chủ</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="admin-page">
+    <div class="container">
+      <div class="admin-hero">
+        <div>
+          <p class="eyebrow">Dành riêng cho chủ quán &amp; quản lý</p>
+          <h1 class="admin-hero__title">Quản trị nội dung bằng Google Sheets</h1>
+          <p class="admin-hero__sub">
+            Sửa giá món, thêm món mới, gạt trạng thái <strong>Tạm hết hôm nay</strong> hoặc đổi thông báo ngày Rằm/Mùng 1 ngay trên ứng dụng Google Sheets — website <strong>dieutamchay.com</strong> tự cập nhật trong vài giây mà không cần chạm vào code.
+          </p>
+        </div>
+        <a
+          href="assets/downloads/DieuTamChay_QuanTri_GoogleSheets_Mau.xlsx"
+          download
+          class="btn btn--accent"
+        >
+          Tải file Google Sheets mẫu (.xlsx)
+        </a>
+      </div>
+
+      <div class="admin-grid">
+        <!-- Left column: Live Tester & Connector -->
+        <div>
+          <section class="panel">
+            <h2 class="panel__title">Kiểm tra &amp; Xem thử Google Sheet của bạn</h2>
+            <p class="panel__desc">
+              Dán đường link Google Sheets (hoặc mã Sheet ID) để kiểm tra dữ liệu thực tế từ 4 tab (<span class="badge-inline">ThongTinQuan</span>, <span class="badge-inline">ThucDon</span>, <span class="badge-inline">MamCo</span>, <span class="badge-inline">DanhGia</span>) và mở xem thử trên giao diện thật ngay lập tức.
+            </p>
+
+            <div class="current-config" id="currentConfigBox"></div>
+
+            <form class="tester-form" id="sheetTesterForm">
+              <div class="field">
+                <label for="sheetUrlInput">Đường link Google Sheets hoặc Sheet ID</label>
+                <input
+                  type="text"
+                  id="sheetUrlInput"
+                  placeholder="https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz.../edit"
+                  autocomplete="off"
+                />
+              </div>
+
+              <div class="tester-actions">
+                <button type="submit" class="btn btn--primary" id="testSheetBtn">
+                  Kiểm tra kết nối Sheet
+                </button>
+                <a href="#" class="btn btn--accent" id="previewSiteBtn" target="_blank" rel="noopener noreferrer" hidden>
+                  Xem thử website với Sheet này ↗
+                </a>
+                <button type="button" class="btn btn--outline" id="clearCacheBtn">
+                  Xóa bộ nhớ đệm trình duyệt
+                </button>
+              </div>
+            </form>
+
+            <div class="status-box" id="statusBox" hidden></div>
+          </section>
+
+          <section class="panel">
+            <h2 class="panel__title">Quy ước quản trị hằng ngày trên Google Sheets</h2>
+            <table class="cheat-table">
+              <tbody>
+                <tr>
+                  <th>Trạng thái món (<span class="badge-inline">trang_thai</span>)</th>
+                  <td>
+                    <span class="badge-inline">CON_MON</span>: Hiện bình thường &amp; cho phép đặt món.<br />
+                    <span class="badge-inline">TAM_HET</span>: Hiện nhãn <em>"Tạm hết hôm nay"</em> và khóa nút chọn món.<br />
+                    <span class="badge-inline">AN</span>: Ẩn hoàn toàn khỏi website.
+                  </td>
+                </tr>
+                <tr>
+                  <th>Cột chọn Có / Không</th>
+                  <td>
+                    Các cột <span class="badge-inline">noi_bat</span>, <span class="badge-inline">ban_chay</span>, <span class="badge-inline">khong_ngu_tan</span>, <span class="badge-inline">cay_nhe</span>, <span class="badge-inline">mon_moi</span>: chọn <span class="badge-inline">CO</span> hoặc <span class="badge-inline">KHONG</span>.
+                  </td>
+                </tr>
+                <tr>
+                  <th>Thêm danh mục món mới</th>
+                  <td>
+                    Chỉ cần gõ tên danh mục mới ở cột <span class="badge-inline">danh_muc</span> (ví dụ: <em>Bánh chay</em>), thanh lọc thực đơn trên web sẽ tự động thêm nhóm mới.
+                  </td>
+                </tr>
+                <tr>
+                  <th>Dùng ảnh từ Google Drive</th>
+                  <td>
+                    Tải ảnh lên Google Drive, bật chia sẻ <strong>Bất kỳ ai có đường liên kết → Người xem</strong>, sao chép link dán thẳng vào cột <span class="badge-inline">hinh_anh</span>. Web tự chuyển sang link ảnh nhanh.
+                  </td>
+                </tr>
+                <tr>
+                  <th>Thông báo ngày Rằm / Nghỉ lễ</th>
+                  <td>
+                    Trong tab <span class="badge-inline">ThongTinQuan</span>, nhập nội dung vào dòng <span class="badge-inline">thong_bao_dau_trang</span> để hiện dải thông báo nổi bật trên đầu trang. Xóa trắng ô đó khi muốn ẩn.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+        </div>
+
+        <!-- Right column: 4-step Setup Checklist -->
+        <div>
+          <section class="panel">
+            <h2 class="panel__title">Thiết lập lần đầu trong 4 bước (5 phút)</h2>
+            <p class="panel__desc">Chỉ cần làm duy nhất 1 lần. Sau đó bạn toàn quyền cập nhật website trực tiếp từ Google Sheets.</p>
+
+            <ol class="step-list">
+              <li class="step-item">
+                <span class="step-num">1</span>
+                <div>
+                  <h3>Tải file mẫu &amp; mở bằng Google Sheets</h3>
+                  <p>
+                    Tải file <code>DieuTamChay_QuanTri_GoogleSheets_Mau.xlsx</code> lên Google Drive → chuột phải chọn <strong>Mở bằng Google Trang tính</strong> → vào <strong>Tệp → Lưu dưới dạng Google Trang tính</strong>.
+                  </p>
+                  <a href="assets/downloads/DieuTamChay_QuanTri_GoogleSheets_Mau.xlsx" download class="btn btn--outline btn--sm">
+                    Tải file mẫu (.xlsx)
+                  </a>
+                </div>
+              </li>
+
+              <li class="step-item">
+                <span class="step-num">2</span>
+                <div>
+                  <h3>Bật chia sẻ "Người xem" công khai</h3>
+                  <p>
+                    Trên Google Sheets bấm <strong>Chia sẻ (Share)</strong> → Quyền truy cập chung chọn <strong>Bất kỳ ai có đường liên kết</strong> với vai trò <strong>Người xem (Viewer)</strong>. Khách chỉ đọc được, chỉ bạn mới sửa được.
+                  </p>
+                </div>
+              </li>
+
+              <li class="step-item">
+                <span class="step-num">3</span>
+                <div>
+                  <h3>Kiểm tra dữ liệu ngay tại trang này</h3>
+                  <p>
+                    Dán đường link Google Sheets vào ô bên trái rồi bấm <strong>Kiểm tra kết nối Sheet</strong>. Khi cả 4 tab hiện dấu tích xanh, bấm <strong>Xem thử website</strong> để kiểm chứng trực tiếp.
+                  </p>
+                </div>
+              </li>
+
+              <li class="step-item">
+                <span class="step-num">4</span>
+                <div>
+                  <h3>Lưu Sheet ID vào GitHub (1 dòng duy nhất)</h3>
+                  <p>
+                    Sao chép dòng <code>sheetId: "..."</code> sinh ra sau khi kiểm tra, mở file <code>data/site-data.js</code> trên GitHub, dán thay vào mục <code>googleSheets</code> rồi bấm <strong>Commit changes</strong>.
+                  </p>
+                  <a
+                    href="https://github.com/thienphuc241211-max/dieutamchay/edit/main/data/site-data.js"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn--outline btn--sm"
+                  >
+                    Mở file data/site-data.js trên GitHub ↗
+                  </a>
+                </div>
+              </li>
+            </ol>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="data/site-data.js"></script>
+  <script src="assets/js/sheets-sync.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      const DATA = window.DIEU_TAM_DATA;
+      const Sheets = window.DieuTamSheets;
+      const input = document.getElementById("sheetUrlInput");
+      const form = document.getElementById("sheetTesterForm");
+      const statusBox = document.getElementById("statusBox");
+      const previewBtn = document.getElementById("previewSiteBtn");
+      const currentConfigBox = document.getElementById("currentConfigBox");
+      const clearCacheBtn = document.getElementById("clearCacheBtn");
+      const testBtn = document.getElementById("testSheetBtn");
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = document.getElementById("toast");
+        if (!el) return;
+        el.textContent = msg;
+        el.hidden = false;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          el.hidden = true;
+        }, 3200);
+      }
+
+      function escapeHtml(str) {
+        return String(str || "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      const configuredId = Sheets.extractSheetId(
+        (DATA && DATA.googleSheets && DATA.googleSheets.sheetId) || ""
+      );
+
+      if (configuredId) {
+        currentConfigBox.innerHTML =
+          "<strong>Trạng thái hiện tại:</strong> Đã gắn Google Sheet ID <code>" +
+          escapeHtml(configuredId) +
+          "</code> trong <code>data/site-data.js</code>.";
+        input.value = configuredId;
+      } else {
+        currentConfigBox.innerHTML =
+          "<strong>Trạng thái hiện tại:</strong> Chưa gắn Google Sheet ID — website đang hiển thị dữ liệu mẫu từ <code>data/site-data.js</code>.";
+      }
+
+      clearCacheBtn.addEventListener("click", function () {
+        let removed = 0;
+        try {
+          Object.keys(localStorage).forEach(function (k) {
+            if (k.startsWith("dieutamchay_sheets_cache_")) {
+              localStorage.removeItem(k);
+              removed++;
+            }
+          });
+        } catch (e) {}
+        showToast(
+          removed > 0
+            ? "Đã xóa bộ nhớ đệm Google Sheets (" + removed + " mục)."
+            : "Bộ nhớ đệm đang sạch, không có dữ liệu cũ."
+        );
+      });
+
+      async function runSheetCheck(rawInput, customBaseUrl) {
+        const sheetId = Sheets.extractSheetId(rawInput);
+        if (!sheetId && !customBaseUrl) {
+          statusBox.className = "status-box is-err";
+          statusBox.innerHTML =
+            "<strong>Đường link hoặc Sheet ID chưa hợp lệ.</strong><br/>Vui lòng dán nguyên đường link Google Sheets (dạng <code>https://docs.google.com/spreadsheets/d/.../edit</code>).";
+          statusBox.hidden = false;
+          previewBtn.hidden = true;
+          return;
+        }
+
+        testBtn.disabled = true;
+        testBtn.textContent = "Đang kiểm tra 4 tab...";
+        statusBox.className = "status-box";
+        statusBox.textContent = "Đang kết nối và đọc dữ liệu từ Google Sheets...";
+        statusBox.hidden = false;
+
+        const result = await Sheets.fetchLiveSheetData(DATA, {
+          sheetId: sheetId,
+          customBaseUrl: customBaseUrl || "",
+          skipCache: true
+        });
+
+        testBtn.disabled = false;
+        testBtn.textContent = "Kiểm tra kết nối Sheet";
+
+        const reportKeys = ["info", "menu", "combos", "testimonials"];
+        const checksHtml = reportKeys
+          .map(function (k) {
+            const item = result.tabsReport && result.tabsReport[k];
+            if (!item) return "";
+            if (item.ok) {
+              return (
+                '<div class="tab-check tab-check--ok"><strong>' +
+                escapeHtml(item.tabName) +
+                "</strong>Đọc được " +
+                item.rowCount +
+                " dòng dữ liệu</div>"
+              );
+            }
+            return (
+              '<div class="tab-check tab-check--err"><strong>' +
+              escapeHtml(item.tabName) +
+              "</strong>" +
+              escapeHtml(item.error || "Không đọc được tab") +
+              "</div>"
+            );
+          })
+          .join("");
+
+        if (!result.ok) {
+          statusBox.className = "status-box is-err";
+          statusBox.innerHTML =
+            "<strong>Chưa kết nối được Google Sheet.</strong>" +
+            "<p style='margin:0.45rem 0 0'>Hãy kiểm tra bạn đã bật <strong>Chia sẻ → Bất kỳ ai có đường liên kết → Người xem</strong> và giữ đúng tên 4 tab không dấu (<code>ThongTinQuan</code>, <code>ThucDon</code>, <code>MamCo</code>, <code>DanhGia</code>).</p>" +
+            '<div class="tab-checks">' + checksHtml + "</div>";
+          previewBtn.hidden = true;
+          return;
+        }
+
+        const stats = result.stats;
+        const snippet = 'sheetId: "' + (sheetId || "DEMO_SHEET_ID") + '",';
+        const previewHref = customBaseUrl
+          ? "index.html?csv_base=" + encodeURIComponent(customBaseUrl)
+          : "index.html?sheet=" + encodeURIComponent(sheetId);
+
+        previewBtn.href = previewHref;
+        previewBtn.hidden = false;
+
+        statusBox.className = "status-box is-ok";
+        statusBox.innerHTML =
+          "<strong>Kết nối thành công! Website đã sẵn sàng đồng bộ từ Google Sheets.</strong>" +
+          '<div class="tab-checks">' + checksHtml + "</div>" +
+          "<p style='margin:0.35rem 0'>" +
+          "• Tên quán: <strong>" + escapeHtml(result.data.brand.name) + "</strong> · Zalo/SĐT: <strong>" + escapeHtml(result.data.contact.phoneDisplay) + "</strong><br/>" +
+          "• Thực đơn: <strong>" + stats.menuVisible + "</strong> món còn bán, <strong>" + stats.menuOutOfStock + "</strong> tạm hết hôm nay, <strong>" + stats.menuHidden + "</strong> đang ẩn.<br/>" +
+          "• Mâm cỗ: <strong>" + result.data.combos.length + "</strong> gói · Đánh giá: <strong>" + result.data.testimonials.length + "</strong> nhận xét." +
+          "</p>" +
+          "<p style='margin:0.75rem 0 0.25rem'><strong>Dán dòng này vào mục <code>googleSheets</code> trong file <code>data/site-data.js</code>:</strong></p>" +
+          '<pre class="code-snippet" id="snippetCode">' + escapeHtml(snippet) + "</pre>" +
+          '<button type="button" class="btn btn--outline btn--sm" id="copySnippetBtn">Sao chép dòng cấu hình</button>';
+
+        const copyBtn = document.getElementById("copySnippetBtn");
+        if (copyBtn) {
+          copyBtn.addEventListener("click", async function () {
+            try {
+              await navigator.clipboard.writeText(snippet);
+              showToast("Đã sao chép dòng cấu hình sheetId!");
+            } catch (e) {
+              showToast("Hãy bôi đen và sao chép dòng cấu hình ở khung tối màu.");
+            }
+          });
+        }
+      }
+
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        runSheetCheck(input.value, "");
+      });
+
+      // Support automated local test via ?csv_base=...
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("csv_base")) {
+        runSheetCheck("", params.get("csv_base"));
+      }
+    })();
+  </script>
+</body>
+</html>

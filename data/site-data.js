@@ -13,10 +13,32 @@
  */
 
 window.DIEU_TAM_DATA = {
+  // ==========================================================================
+  // CẤU HÌNH QUẢN TRỊ BẰNG GOOGLE SHEETS (Sửa trên Sheets → Web tự cập nhật)
+  // ==========================================================================
+  // Dán Sheet ID (hoặc cả đường link Google Sheets) vào ô sheetId bên dưới.
+  // Để trống "" nếu bạn chỉ muốn dùng dữ liệu tĩnh ngay trong file này.
+  // Mẹo: Dùng trang https://dieutamchay.com/quan-tri.html để kiểm tra Sheet trước!
+  googleSheets: {
+    sheetId: "",
+    tabs: {
+      info: "ThongTinQuan",
+      menu: "ThucDon",
+      combos: "MamCo",
+      testimonials: "DanhGia"
+    },
+    // Tự động làm mới dữ liệu khi mở trang (giây), vẫn có dữ liệu dự phòng trên GitHub
+    timeoutMs: 8500
+  },
+
+  // Dải thông báo nổi bật đầu trang (Lịch ngày Rằm, ưu đãi, lịch nghỉ lễ...)
+  // Để trống "" để ẩn. Khi kết nối Google Sheets, giá trị này lấy từ dòng thong_bao_dau_trang.
+  announcementText: "",
+
   // Đổi thành false khi bạn đã cập nhật thông tin thật của quán
   isSampleData: true,
   sampleNoticeText:
-    "Phiên bản dựng sẵn với thông tin & thực đơn mẫu — Bạn có thể cập nhật địa chỉ, Zalo, số điện thoại và món thật trong file data/site-data.js.",
+    "Phiên bản dựng sẵn với thông tin & thực đơn mẫu — Bạn có thể quản trị trực tiếp qua Google Sheets tại trang quan-tri.html hoặc sửa trong data/site-data.js.",
 
   brand: {
     name: "Diệu Tâm Chay",

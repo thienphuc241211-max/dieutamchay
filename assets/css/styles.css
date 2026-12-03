@@ -112,6 +112,31 @@ button {
   margin-inline: auto;
 }
 
+/* Live Announcement Bar (Google Sheets: thong_bao_dau_trang) */
+.announcement-bar {
+  background: linear-gradient(90deg, #9d612d, #b8783e);
+  color: #fffdf8;
+  font-size: 0.88rem;
+  font-weight: 500;
+  text-align: center;
+}
+
+.announcement-bar__inner {
+  padding-block: 0.55rem;
+}
+
+.announcement-bar__text {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.preview-sheet-bar {
+  background: #1a4731;
+  color: #f4f9f6;
+  font-size: 0.85rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+
 /* Sample Data Notice Bar */
 .sample-bar {
   background: #2c4639;
@@ -131,6 +156,19 @@ button {
 .sample-bar__text {
   margin: 0;
   line-height: 1.45;
+}
+
+.sample-bar__link {
+  display: inline-block;
+  margin-left: 0.45rem;
+  color: var(--brand-gold-light);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sample-bar__link:hover {
+  color: #fff;
 }
 
 .sample-bar__close {
@@ -877,6 +915,30 @@ button {
 .add-btn.is-in-tray {
   background: var(--brand-primary);
   color: #fff;
+}
+
+.add-btn:disabled,
+.add-btn.is-disabled {
+  border-color: var(--border-strong);
+  background: var(--bg-tinted);
+  color: var(--ink-muted);
+  cursor: not-allowed;
+}
+
+/* Out-of-stock (TAM_HET from Google Sheets) */
+.sig-card.is-sold-out .sig-card__media img,
+.dish-card.is-sold-out .dish-card__thumb img {
+  filter: grayscale(42%) opacity(0.75);
+}
+
+.tag-pill--soldout {
+  background: rgba(94, 102, 96, 0.16);
+  color: #4b554e;
+}
+
+.sig-card__badge--soldout {
+  background: rgba(45, 52, 48, 0.86);
+  color: #f1ede4;
 }
 
 /* Full Interactive Menu */
