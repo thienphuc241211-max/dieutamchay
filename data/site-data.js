@@ -20,7 +20,7 @@ window.DIEU_TAM_DATA = {
   // Để trống "" nếu bạn chỉ muốn dùng dữ liệu tĩnh ngay trong file này.
   // Mẹo: Dùng trang https://dieutamchay.com/quan-tri.html để kiểm tra Sheet trước!
   googleSheets: {
-    sheetId: "",
+    sheetId: "1buNlmQp899kxtYEocQwemvrBCmKsbQBXm86ec86-wfU",
     tabs: {
       info: "ThongTinQuan",
       menu: "ThucDon",
