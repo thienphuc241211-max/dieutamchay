@@ -1,6 +1,6 @@
 /**
- * Diệu Tâm Chay — Interactive Client Logic (dieutamchay.com)
- * Zero dependencies · Supports fallback data/site-data.js + live Google Sheets sync
+ * Diệu Tâm Chay — Community Vegetarian Directory & Charity Hub (dieutamchay.com)
+ * Zero-cost architecture: GitHub Pages + Google Sheets 6 tabs + Leaflet OpenStreetMap + Lunar Calendar
  */
 (function () {
   "use strict";
@@ -10,29 +10,35 @@
 
   let DATA = BASE_DATA;
 
-  const STORAGE_KEY_TRAY = "dieutamchay_tray_v1";
-  const STORAGE_KEY_NOTICE = "dieutamchay_hide_sample_bar";
-  const FALLBACK_IMAGE = "assets/images/hero-feast.jpg";
+  const STORAGE_KEY_NOTICE = "dieutamchay_hide_sample_bar_v2";
+  const FALLBACK_EATERY_IMG = "assets/images/hero-feast.jpg";
+  const FALLBACK_CHARITY_IMG = "assets/images/charity-bep-0-dong.jpg";
 
   const state = {
-    category: "all",
-    tag: "all",
+    viewMode: "list", // "list" | "map"
     search: "",
-    tray: loadTray(),
+    province: "all",
+    district: "all",
+    type: "all",
+    price: "all",
+    onlyCharity: false,
+    onlyPure: false,
+    sortByDistance: false,
+    userCoords: null,
+    kitchenProvince: "all",
+    activityStatus: "all",
+    transparencyCampaign: "all",
+    contribTab: "eatery",
     eventsBound: false,
-    reservationInitialized: false
+    mapInstance: null,
+    mapLayerGroup: null
   };
 
   /* ------------------------------------------------------------------------
      Helpers
      ------------------------------------------------------------------------ */
-  function formatVND(amount) {
-    return new Intl.NumberFormat("vi-VN").format(amount || 0) + "đ";
-  }
-
-  function normalizeVietnamese(text) {
-    return (text || "")
-      .toString()
+  function normalizeVN(text) {
+    return String(text || "")
       .toLowerCase()
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
@@ -40,57 +46,62 @@
       .trim();
   }
 
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
   function getNested(obj, path) {
-    return path.split(".").reduce(function (acc, key) {
-      return acc && acc[key] !== undefined ? acc[key] : "";
+    return path.split(".").reduce(function (acc, k) {
+      return acc && acc[k] !== undefined ? acc[k] : "";
     }, obj);
   }
 
+  function formatNumber(n) {
+    return new Intl.NumberFormat("vi-VN").format(n || 0);
+  }
+
   function getZaloUrl() {
-    const num = (DATA.contact.zaloNumber || DATA.contact.phoneRaw || "").replace(/\D/g, "");
-    return num ? "https://zalo.me/" + num : "#lien-he";
+    const num = String((DATA.contact && (DATA.contact.zaloNumber || DATA.contact.phoneRaw)) || "").replace(/\D/g, "");
+    return num ? "https://zalo.me/" + num : "#dong-gop";
   }
 
-  function getTelUrl() {
-    const num = (DATA.contact.phoneRaw || "").replace(/\D/g, "");
-    return num ? "tel:" + num : "#lien-he";
+  function getTelUrl(raw) {
+    const num = String(raw || (DATA.contact && DATA.contact.phoneRaw) || "").replace(/\D/g, "");
+    return num ? "tel:" + num : "#dong-gop";
   }
 
-  function resolveImg(src) {
+  function resolveImg(src, fallback) {
     if (window.DieuTamSheets && typeof window.DieuTamSheets.normalizeImageUrl === "function") {
-      return window.DieuTamSheets.normalizeImageUrl(src, FALLBACK_IMAGE);
+      return window.DieuTamSheets.normalizeImageUrl(src, fallback || FALLBACK_EATERY_IMG);
     }
-    return src || FALLBACK_IMAGE;
+    return src || fallback || FALLBACK_EATERY_IMG;
   }
 
-  function loadTray() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY_TRAY);
-      if (!raw) return {};
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === "object" ? parsed : {};
-    } catch (e) {
-      return {};
-    }
-  }
-
-  function saveTray() {
-    try {
-      localStorage.setItem(STORAGE_KEY_TRAY, JSON.stringify(state.tray));
-    } catch (e) {
-      // Ignore storage quota errors in private mode
-    }
+  function haversineKm(lat1, lon1, lat2, lon2) {
+    const R = 6371;
+    const toRad = function (deg) { return (deg * Math.PI) / 180; };
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
 
   let toastTimer = null;
-  function showToast(message) {
-    const toast = document.getElementById("toast");
-    if (!toast) return;
-    toast.textContent = message;
-    toast.hidden = false;
+  function showToast(msg) {
+    const el = document.getElementById("toast");
+    if (!el) return;
+    el.textContent = msg;
+    el.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () {
-      toast.hidden = true;
+      el.hidden = true;
     }, 3400);
   }
 
@@ -99,9 +110,7 @@
       try {
         await navigator.clipboard.writeText(text);
         return true;
-      } catch (e) {
-        // fallback below
-      }
+      } catch (e) {}
     }
     const ta = document.createElement("textarea");
     ta.value = text;
@@ -119,37 +128,31 @@
     return ok;
   }
 
-  function escapeHtml(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
-  }
-
-  function getTagMeta(tag) {
-    const map = {
-      bestseller: { label: "★ Bán chạy", cls: "tag-pill--best" },
-      khongngutan: { label: "🌿 Không ngũ tân", cls: "tag-pill--pure" },
-      cay: { label: "Cay nhẹ", cls: "tag-pill--spicy" },
-      moi: { label: "Món mới", cls: "tag-pill--new" }
-    };
-    return map[tag] || null;
+  function attachImageFallbacks(container, fallback) {
+    if (!container) return;
+    container.querySelectorAll("img").forEach(function (img) {
+      img.addEventListener(
+        "error",
+        function () {
+          if (img.getAttribute("data-fb") === "1") return;
+          img.setAttribute("data-fb", "1");
+          img.src = fallback || FALLBACK_EATERY_IMG;
+        },
+        { once: true }
+      );
+    });
   }
 
   /* ------------------------------------------------------------------------
-     Hydrate Static Bindings & Content Sections
+     Hydrate Global Bindings, Hero Impact Stats & Vietnamese Lunar Calendar
      ------------------------------------------------------------------------ */
   function hydrateBindings() {
-    if (DATA.brand && DATA.brand.name) {
-      document.title =
-        DATA.brand.name +
-        " — " +
-        (DATA.brand.tagline || "Ẩm Thực Chay Thanh Tịnh") +
-        " | " +
-        (DATA.brand.domain || "dieutamchay.com");
-    }
+    document.title =
+      (DATA.brand.name || "Diệu Tâm Chay") +
+      " — " +
+      (DATA.brand.tagline || "Cộng Đồng Quán Chay & Thiện Nguyện") +
+      " | " +
+      (DATA.brand.domain || "dieutamchay.com");
 
     document.querySelectorAll("[data-bind]").forEach(function (el) {
       const val = getNested(DATA, el.getAttribute("data-bind"));
@@ -157,13 +160,12 @@
     });
 
     const zaloUrl = getZaloUrl();
-    const telUrl = getTelUrl();
-    const emailUrl = DATA.contact.email ? "mailto:" + DATA.contact.email : "#lien-he";
+    const emailUrl = DATA.contact.email ? "mailto:" + DATA.contact.email : "#dong-gop";
 
     document.querySelectorAll("[data-bind-href]").forEach(function (el) {
       const kind = el.getAttribute("data-bind-href");
       if (kind === "zalo") el.setAttribute("href", zaloUrl);
-      if (kind === "tel") el.setAttribute("href", telUrl);
+      if (kind === "tel") el.setAttribute("href", getTelUrl());
       if (kind === "email") el.setAttribute("href", emailUrl);
     });
 
@@ -171,114 +173,59 @@
     if (heroTitle) heroTitle.textContent = DATA.brand.heroTitle;
 
     const heroImage = document.getElementById("heroImage");
-    if (heroImage && DATA.brand.heroImage) {
-      heroImage.src = resolveImg(DATA.brand.heroImage);
-    }
+    if (heroImage && DATA.brand.heroImage) heroImage.src = resolveImg(DATA.brand.heroImage, FALLBACK_EATERY_IMG);
 
-    const heroHighlights = document.getElementById("heroHighlights");
-    if (heroHighlights && Array.isArray(DATA.brand.heroHighlights)) {
-      heroHighlights.innerHTML = DATA.brand.heroHighlights
-        .map(function (item) {
+    const footerYear = document.getElementById("footerYear");
+    if (footerYear) footerYear.textContent = String(new Date().getFullYear());
+
+    // Live impact stats derived from Google Sheets
+    const heroStats = document.getElementById("heroStats");
+    if (heroStats) {
+      const eateriesCount = (DATA.eateries || []).filter(function (e) { return e.status !== "hidden"; }).length;
+      const kitchensCount = (DATA.charityKitchens || []).filter(function (k) { return k.status !== "hidden"; }).length;
+      const freeEateriesCount = (DATA.eateries || []).filter(function (e) {
+        return e.status !== "hidden" && (e.phatComTuThien || normalizeVN(e.priceRange).includes("0d"));
+      }).length;
+      const activitiesCount = (DATA.charityActivities || []).filter(function (a) { return a.status !== "hidden"; }).length;
+
+      const stats = [
+        { value: eateriesCount + "+", label: "Quán chay cộng đồng đã xác minh" },
+        { value: (kitchensCount + freeEateriesCount) + "+", label: "Điểm 0đ, tùy tâm & bếp miễn phí" },
+        { value: String(activitiesCount), label: "Hoạt động thiện nguyện lan tỏa" },
+        { value: formatNumber(DATA.brand.baseMealsShared || 0) + "+", label: "Suất cơm & phần quà đã trao" }
+      ];
+
+      heroStats.innerHTML = stats
+        .map(function (st) {
           return (
             '<div class="hero-stat">' +
-            '<span class="hero-stat__value">' + escapeHtml(item.value) + "</span>" +
-            '<span class="hero-stat__label">' + escapeHtml(item.label) + "</span>" +
+            '<span class="hero-stat__value">' + escapeHtml(st.value) + "</span>" +
+            '<span class="hero-stat__label">' + escapeHtml(st.label) + "</span>" +
             "</div>"
           );
         })
         .join("");
     }
 
-    if (DATA.contact.hours && DATA.contact.hours.length > 0) {
-      const quickHours = document.getElementById("quickHours");
-      if (quickHours) quickHours.textContent = DATA.contact.hours[0].time;
-    }
-
-    // Story section
-    const storyTitle = document.getElementById("storyTitle");
-    if (storyTitle) storyTitle.textContent = DATA.story.title;
-
-    const spaceImage = document.getElementById("spaceImage");
-    if (spaceImage && DATA.story.spaceImage) {
-      spaceImage.src = resolveImg(DATA.story.spaceImage);
-    }
-
-    const storyParagraphs = document.getElementById("storyParagraphs");
-    if (storyParagraphs && Array.isArray(DATA.story.paragraphs)) {
-      storyParagraphs.innerHTML = DATA.story.paragraphs
-        .map(function (p) {
-          return "<p>" + escapeHtml(p) + "</p>";
-        })
-        .join("");
-    }
-
-    const storyPillars = document.getElementById("storyPillars");
-    if (storyPillars && Array.isArray(DATA.story.pillars)) {
-      storyPillars.innerHTML = DATA.story.pillars
-        .map(function (pillar) {
-          return (
-            '<article class="pillar-card">' +
-            '<h3 class="pillar-card__title"><span class="pillar-card__dot" aria-hidden="true"></span>' +
-            escapeHtml(pillar.title) +
-            "</h3>" +
-            '<p class="pillar-card__desc">' + escapeHtml(pillar.desc) + "</p>" +
-            "</article>"
-          );
-        })
-        .join("");
-    }
-
-    // Contact hours & Map
-    const contactHoursList = document.getElementById("contactHoursList");
-    if (contactHoursList && Array.isArray(DATA.contact.hours)) {
-      contactHoursList.innerHTML = DATA.contact.hours
-        .map(function (row) {
-          return (
-            '<div class="hours-row"><span>' +
-            escapeHtml(row.days) +
-            "</span><strong>" +
-            escapeHtml(row.time) +
-            "</strong></div>"
-          );
-        })
-        .join("");
-    }
-
-    const openMapsLink = document.getElementById("openMapsLink");
-    const openMapsBtn = document.getElementById("openMapsBtn");
-    if (openMapsLink) openMapsLink.href = DATA.contact.googleMapsUrl;
-    if (openMapsBtn) openMapsBtn.href = DATA.contact.googleMapsUrl;
-
-    const googleMapIframe = document.getElementById("googleMapIframe");
-    if (googleMapIframe && googleMapIframe.getAttribute("data-loaded-src") !== DATA.contact.googleMapsEmbedUrl) {
-      googleMapIframe.src = DATA.contact.googleMapsEmbedUrl;
-      googleMapIframe.setAttribute("data-loaded-src", DATA.contact.googleMapsEmbedUrl);
-    }
-
-    const footerYear = document.getElementById("footerYear");
-    if (footerYear) footerYear.textContent = String(new Date().getFullYear());
-
-    // Live announcement bar (from Google Sheets thong_bao_dau_trang)
-    const announcementBar = document.getElementById("announcementBar");
-    const announcementBarText = document.getElementById("announcementBarText");
-    if (announcementBar && announcementBarText) {
-      const msg = (DATA.announcementText || "").trim();
+    // Live announcement bar
+    const annBar = document.getElementById("announcementBar");
+    const annText = document.getElementById("announcementBarText");
+    if (annBar && annText) {
+      const msg = String(DATA.announcementText || "").trim();
       if (msg) {
-        announcementBarText.textContent = msg;
-        announcementBar.hidden = false;
+        annText.textContent = msg;
+        annBar.hidden = false;
       } else {
-        announcementBar.hidden = true;
+        annBar.hidden = true;
       }
     }
 
-    // Sample notice bar
+    // Sample data notice bar
     const sampleBar = document.getElementById("sampleBar");
     const sampleBarText = document.getElementById("sampleBarText");
     if (sampleBar && sampleBarText) {
       let dismissed = false;
-      try {
-        dismissed = sessionStorage.getItem(STORAGE_KEY_NOTICE) === "1";
-      } catch (e) {}
+      try { dismissed = sessionStorage.getItem(STORAGE_KEY_NOTICE) === "1"; } catch (e) {}
       if (DATA.isSampleData && !dismissed) {
         sampleBarText.textContent = DATA.sampleNoticeText;
         sampleBar.hidden = false;
@@ -286,179 +233,217 @@
         sampleBar.hidden = true;
       }
     }
+
+    updateGoogleFormBanner();
+  }
+
+  function renderLunarStrip() {
+    const el = document.getElementById("lunarStripContent");
+    if (!el || !window.DieuTamLunar) return;
+
+    const info = window.DieuTamLunar.getUpcomingVegetarianDays(new Date());
+    const mung1Text = info.nextMung1
+      ? (info.nextMung1.offset === 0
+          ? "Hôm nay là Mùng 1!"
+          : "Mùng 1 tới: " + info.formatSolar(info.nextMung1.solar) + " (còn " + info.nextMung1.offset + " ngày)")
+      : "";
+    const ramText = info.nextRam
+      ? (info.nextRam.offset === 0
+          ? "Hôm nay là Ngày Rằm!"
+          : "Ngày Rằm tới: " + info.formatSolar(info.nextRam.solar) + " (còn " + info.nextRam.offset + " ngày)")
+      : "";
+
+    el.innerHTML =
+      '<div class="lunar-today">' +
+      '<span class="lunar-icon" aria-hidden="true">🌙</span>' +
+      "<div>" +
+      "<strong>Hôm nay: " + escapeHtml(info.todayLunarText) + "</strong>" +
+      "<span>Dương lịch " + escapeHtml(info.todaySolarText) + (info.isChayDay ? " · Ngày ăn chay an lành" : "") + "</span>" +
+      "</div>" +
+      "</div>" +
+      '<div class="lunar-upcoming">' +
+      (mung1Text ? '<span class="lunar-pill' + (info.isMung1 ? " lunar-pill--today" : "") + '">🌑 ' + escapeHtml(mung1Text) + "</span>" : "") +
+      (ramText ? '<span class="lunar-pill' + (info.isRam ? " lunar-pill--today" : "") + '">🌕 ' + escapeHtml(ramText) + "</span>" : "") +
+      '<a href="#bep-0-dong" class="btn btn--outline btn--sm">Lịch bếp chay 0đ →</a>' +
+      "</div>";
   }
 
   /* ------------------------------------------------------------------------
-     Signature Dishes & Full Interactive Menu
+     Section 1: Vegetarian Eatery Directory & Leaflet Map
      ------------------------------------------------------------------------ */
-  function attachImageFallbacks(container) {
-    if (!container) return;
-    container.querySelectorAll("img").forEach(function (img) {
-      img.addEventListener(
-        "error",
-        function () {
-          if (img.getAttribute("data-fallback-applied") === "1") return;
-          img.setAttribute("data-fallback-applied", "1");
-          img.src = FALLBACK_IMAGE;
-        },
-        { once: true }
-      );
-    });
+  function populateEateryFilterDropdowns() {
+    const provSel = document.getElementById("filterProvince");
+    const typeSel = document.getElementById("filterType");
+    if (!provSel || !typeSel) return;
+
+    const provinces = Array.from(
+      new Set((DATA.eateries || []).map(function (e) { return e.province; }).filter(Boolean))
+    );
+    const types = Array.from(
+      new Set((DATA.eateries || []).map(function (e) { return e.type; }).filter(Boolean))
+    );
+
+    provSel.innerHTML =
+      '<option value="all">Tất cả Tỉnh / Thành (' + provinces.length + ")</option>" +
+      provinces.map(function (p) { return '<option value="' + escapeHtml(p) + '">' + escapeHtml(p) + "</option>"; }).join("");
+    if (provinces.includes(state.province)) provSel.value = state.province;
+    else state.province = "all";
+
+    typeSel.innerHTML =
+      '<option value="all">Tất cả loại hình</option>' +
+      types.map(function (t) { return '<option value="' + escapeHtml(t) + '">' + escapeHtml(t) + "</option>"; }).join("");
+    if (types.includes(state.type)) typeSel.value = state.type;
+    else state.type = "all";
+
+    populateDistrictDropdown();
   }
 
-  function renderSignatureDishes() {
-    const grid = document.getElementById("signatureGrid");
-    if (!grid) return;
+  function populateDistrictDropdown() {
+    const distSel = document.getElementById("filterDistrict");
+    if (!distSel) return;
 
-    const featured = DATA.menuItems
-      .filter(function (item) {
-        return item.featured && item.status !== "hidden";
-      })
-      .slice(0, 6);
+    const matching = (DATA.eateries || []).filter(function (e) {
+      return state.province === "all" || e.province === state.province;
+    });
 
-    grid.innerHTML = featured
-      .map(function (item) {
-        const isSoldOut = item.status === "out_of_stock";
-        const qty = state.tray[item.id] || 0;
-        const badgeHtml = isSoldOut
-          ? '<span class="sig-card__badge sig-card__badge--soldout">Tạm hết hôm nay</span>'
-          : '<span class="sig-card__badge">Món đặc sắc</span>';
-        const btnHtml = isSoldOut
-          ? '<button type="button" class="add-btn is-disabled" disabled>Tạm hết</button>'
-          : '<button type="button" class="add-btn' +
-            (qty > 0 ? " is-in-tray" : "") +
-            '" data-add-item="' +
-            escapeHtml(item.id) +
-            '">' +
-            (qty > 0 ? "✓ Đã chọn (" + qty + ")" : "+ Chọn món") +
-            "</button>";
+    const districts = Array.from(new Set(matching.map(function (e) { return e.district; }).filter(Boolean)));
+    distSel.innerHTML =
+      '<option value="all">Tất cả Quận / Huyện</option>' +
+      districts.map(function (d) { return '<option value="' + escapeHtml(d) + '">' + escapeHtml(d) + "</option>"; }).join("");
 
-        return (
-          '<article class="sig-card reveal' + (isSoldOut ? " is-sold-out" : "") + '">' +
-          '<div class="sig-card__media">' +
-          '<img src="' + escapeHtml(resolveImg(item.image)) + '" alt="' + escapeHtml(item.name) + '" loading="lazy" />' +
-          badgeHtml +
-          "</div>" +
-          '<div class="sig-card__body">' +
-          '<h3 class="sig-card__title">' + escapeHtml(item.name) + "</h3>" +
-          '<p class="sig-card__desc">' + escapeHtml(item.desc) + "</p>" +
-          '<div class="sig-card__foot">' +
-          '<div class="price-block">' +
-          '<span class="price-block__amount">' + formatVND(item.price) + "</span>" +
-          '<span class="price-block__unit">' + escapeHtml(item.unit) + "</span>" +
-          "</div>" +
-          btnHtml +
-          "</div>" +
-          "</div>" +
-          "</article>"
-        );
-      })
-      .join("");
-
-    attachImageFallbacks(grid);
+    if (districts.includes(state.district)) distSel.value = state.district;
+    else state.district = "all";
   }
 
-  function renderMenuTabs() {
-    const tabsEl = document.getElementById("menuTabs");
-    if (!tabsEl) return;
+  function getFilteredEateries() {
+    const query = normalizeVN(state.search);
 
-    // Reset category to "all" if current category disappeared after live sheet update
-    const exists = DATA.menuCategories.some(function (cat) {
-      return cat.id === state.category;
-    });
-    if (!exists) state.category = "all";
-
-    tabsEl.innerHTML = DATA.menuCategories
-      .map(function (cat) {
-        const active = state.category === cat.id;
-        return (
-          '<button type="button" role="tab" aria-selected="' +
-          (active ? "true" : "false") +
-          '" class="menu-tab' +
-          (active ? " is-active" : "") +
-          '" data-category="' +
-          escapeHtml(cat.id) +
-          '">' +
-          escapeHtml(cat.label) +
-          "</button>"
-        );
+    const list = (DATA.eateries || [])
+      .filter(function (e) {
+        if (e.status === "hidden") return false;
+        if (state.province !== "all" && e.province !== state.province) return false;
+        if (state.district !== "all" && e.district !== state.district) return false;
+        if (state.type !== "all" && e.type !== state.type) return false;
+        if (state.price !== "all" && normalizeVN(e.priceRange) !== normalizeVN(state.price)) return false;
+        if (state.onlyCharity && !(e.phatComTuThien || normalizeVN(e.priceRange).includes("0d") || normalizeVN(e.type).includes("0d"))) {
+          return false;
+        }
+        if (state.onlyPure && !e.khongNguTan) return false;
+        if (query) {
+          const hay = normalizeVN(
+            [e.name, e.type, e.province, e.district, e.address, e.signatureDishes, e.note, e.priceRange].join(" ")
+          );
+          if (!hay.includes(query)) return false;
+        }
+        return true;
       })
-      .join("");
-  }
+      .map(function (e) {
+        let distKm = null;
+        if (state.userCoords && e.lat !== null && e.lng !== null) {
+          distKm = haversineKm(state.userCoords.lat, state.userCoords.lng, e.lat, e.lng);
+        }
+        return Object.assign({}, e, { _distKm: distKm });
+      });
 
-  function renderMenuGrid() {
-    const grid = document.getElementById("menuGrid");
-    const emptyEl = document.getElementById("menuEmpty");
-    const countEl = document.getElementById("menuResultCount");
-    if (!grid) return;
-
-    const query = normalizeVietnamese(state.search);
-    const visibleAll = DATA.menuItems.filter(function (item) {
-      return item.status !== "hidden";
-    });
-
-    const filtered = visibleAll.filter(function (item) {
-      if (state.category !== "all" && item.category !== state.category) return false;
-      if (state.tag !== "all" && !(item.tags || []).includes(state.tag)) return false;
-      if (query) {
-        const haystack = normalizeVietnamese(item.name + " " + item.desc + " " + item.unit);
-        if (!haystack.includes(query)) return false;
-      }
-      return true;
-    });
-
-    if (countEl) {
-      countEl.textContent = "Đang hiển thị " + filtered.length + " / " + visibleAll.length + " món chay";
+    if (state.sortByDistance && state.userCoords) {
+      list.sort(function (a, b) {
+        if (a._distKm === null && b._distKm === null) return 0;
+        if (a._distKm === null) return 1;
+        if (b._distKm === null) return -1;
+        return a._distKm - b._distKm;
+      });
     }
+
+    return list;
+  }
+
+  function hasActiveEateryFilters() {
+    return (
+      state.search.trim() !== "" ||
+      state.province !== "all" ||
+      state.district !== "all" ||
+      state.type !== "all" ||
+      state.price !== "all" ||
+      state.onlyCharity ||
+      state.onlyPure ||
+      state.sortByDistance
+    );
+  }
+
+  function renderEateries() {
+    const grid = document.getElementById("eateryGrid");
+    const emptyEl = document.getElementById("eateryEmpty");
+    const countEl = document.getElementById("eateryResultCount");
+    const resetLink = document.getElementById("resetEateryFiltersBtn");
+    if (!grid) return;
+
+    const totalAll = (DATA.eateries || []).filter(function (e) { return e.status !== "hidden"; }).length;
+    const filtered = getFilteredEateries();
+
+    if (resetLink) resetLink.hidden = !hasActiveEateryFilters();
+    if (countEl) {
+      countEl.textContent = "Đang hiển thị " + filtered.length + " / " + totalAll + " quán chay cộng đồng";
+    }
+
+    if (state.viewMode === "map") {
+      grid.hidden = true;
+      if (emptyEl) emptyEl.hidden = true;
+      const mapWrap = document.getElementById("eateryMapWrap");
+      if (mapWrap) mapWrap.hidden = false;
+      renderLeafletMap(filtered);
+      return;
+    }
+
+    const mapWrap = document.getElementById("eateryMapWrap");
+    if (mapWrap) mapWrap.hidden = true;
 
     if (filtered.length === 0) {
       grid.innerHTML = "";
+      grid.hidden = true;
       if (emptyEl) emptyEl.hidden = false;
       return;
     }
 
+    grid.hidden = false;
     if (emptyEl) emptyEl.hidden = true;
 
     grid.innerHTML = filtered
-      .map(function (item) {
-        const isSoldOut = item.status === "out_of_stock";
-        const qty = state.tray[item.id] || 0;
-        const tagsHtml =
-          (isSoldOut ? '<span class="tag-pill tag-pill--soldout">Tạm hết hôm nay</span>' : "") +
-          (item.tags || [])
-            .map(function (t) {
-              const meta = getTagMeta(t);
-              return meta ? '<span class="tag-pill ' + meta.cls + '">' + meta.label + "</span>" : "";
-            })
-            .join("");
-
-        const btnHtml = isSoldOut
-          ? '<button type="button" class="add-btn is-disabled" disabled>Tạm hết</button>'
-          : '<button type="button" class="add-btn' +
-            (qty > 0 ? " is-in-tray" : "") +
-            '" data-add-item="' +
-            escapeHtml(item.id) +
-            '">' +
-            (qty > 0 ? "✓ Đã chọn (" + qty + ")" : "+ Chọn món") +
-            "</button>";
+      .map(function (e) {
+        const isFree = normalizeVN(e.priceRange).includes("0d") || normalizeVN(e.type).includes("0d");
+        const isPaused = e.status === "paused";
+        const distBadge =
+          e._distKm !== null
+            ? '<span class="badge-float badge-float--dist">📍 ' + e._distKm.toFixed(1) + " km</span>"
+            : "";
 
         return (
-          '<article class="dish-card' + (isSoldOut ? " is-sold-out" : "") + '">' +
-          '<div class="dish-card__thumb">' +
-          '<img src="' + escapeHtml(resolveImg(item.image)) + '" alt="' + escapeHtml(item.name) + '" loading="lazy" />' +
+          '<article class="eatery-card' + (isPaused ? " is-paused" : "") + '">' +
+          '<div class="eatery-card__media">' +
+          '<img src="' + escapeHtml(resolveImg(e.image, FALLBACK_EATERY_IMG)) + '" alt="' + escapeHtml(e.name) + '" loading="lazy" />' +
+          '<div class="eatery-card__badges">' +
+          '<span class="badge-float ' + (isFree ? "badge-float--free" : "badge-float--type") + '">' +
+          escapeHtml(e.type) +
+          "</span>" +
+          distBadge +
           "</div>" +
-          '<div class="dish-card__content">' +
-          '<div class="dish-card__top">' +
-          '<h3 class="dish-card__name">' + escapeHtml(item.name) + "</h3>" +
           "</div>" +
-          (tagsHtml ? '<div class="dish-card__tags">' + tagsHtml + "</div>" : "") +
-          '<p class="dish-card__desc">' + escapeHtml(item.desc) + "</p>" +
-          '<div class="dish-card__bottom">' +
-          '<div class="price-block">' +
-          '<span class="price-block__amount">' + formatVND(item.price) + "</span>" +
-          '<span class="price-block__unit">' + escapeHtml(item.unit) + "</span>" +
+          '<div class="eatery-card__body">' +
+          '<h3 class="eatery-card__title">' + escapeHtml(e.name) + "</h3>" +
+          '<p class="eatery-card__loc">📍 ' + escapeHtml([e.district, e.province].filter(Boolean).join(", ")) + "</p>" +
+          '<div class="eatery-card__tags">' +
+          '<span class="tag-pill tag-pill--price">' + escapeHtml(e.priceRange) + "</span>" +
+          (e.phatComTuThien ? '<span class="tag-pill tag-pill--charity">❤️ Có phát cơm từ thiện</span>' : "") +
+          (e.khongNguTan ? '<span class="tag-pill tag-pill--pure">🌿 Không ngũ tân</span>' : "") +
+          (isPaused ? '<span class="tag-pill tag-pill--paused">Tạm nghỉ</span>' : "") +
           "</div>" +
-          btnHtml +
+          '<p class="eatery-card__meta">' +
+          "<strong>Giờ mở:</strong> " + escapeHtml(e.hours) +
+          (e.signatureDishes ? "<br/><strong>Món ngon:</strong> " + escapeHtml(e.signatureDishes) : "") +
+          "</p>" +
+          (e.note ? '<p class="eatery-card__note">“' + escapeHtml(e.note) + '”</p>' : '<div style="flex:1"></div>') +
+          '<div class="eatery-card__foot">' +
+          '<button type="button" class="btn btn--outline btn--sm" data-view-eatery="' + escapeHtml(e.id) + '">Xem chi tiết</button>' +
+          '<a href="' + escapeHtml(e.mapsUrl) + '" target="_blank" rel="noopener noreferrer" class="btn btn--primary btn--sm">Chỉ đường ↗</a>' +
           "</div>" +
           "</div>" +
           "</article>"
@@ -466,506 +451,879 @@
       })
       .join("");
 
-    attachImageFallbacks(grid);
+    attachImageFallbacks(grid, FALLBACK_EATERY_IMG);
   }
 
-  /* ------------------------------------------------------------------------
-     Combos & Testimonials
-     ------------------------------------------------------------------------ */
-  function renderCombos() {
-    const grid = document.getElementById("combosGrid");
-    if (!grid) return;
-
-    grid.innerHTML = DATA.combos
-      .map(function (combo) {
-        const itemsHtml = combo.items
-          .map(function (line) {
-            return "<li>" + escapeHtml(line) + "</li>";
-          })
-          .join("");
-
-        return (
-          '<article class="combo-card reveal">' +
-          '<span class="combo-card__badge">' + escapeHtml(combo.badge) + "</span>" +
-          '<h3 class="combo-card__name">' + escapeHtml(combo.name) + "</h3>" +
-          '<p class="combo-card__serving">' + escapeHtml(combo.serving) + "</p>" +
-          '<div class="combo-card__price">' + formatVND(combo.price) + "</div>" +
-          '<ul class="combo-card__list">' + itemsHtml + "</ul>" +
-          '<button type="button" class="btn btn--accent btn--block" data-book-combo="' + escapeHtml(combo.id) + '">' +
-          "Đặt mâm này qua Zalo" +
-          "</button>" +
-          "</article>"
-        );
-      })
-      .join("");
-  }
-
-  function renderTestimonials() {
-    const grid = document.getElementById("testimonialsGrid");
-    if (!grid) return;
-
-    grid.innerHTML = DATA.testimonials
-      .map(function (t) {
-        const stars = "★".repeat(t.rating || 5);
-        return (
-          '<article class="quote-card reveal">' +
-          '<div class="quote-card__stars" aria-label="' + (t.rating || 5) + ' trên 5 sao">' + stars + "</div>" +
-          '<blockquote class="quote-card__text">“' + escapeHtml(t.quote) + '”</blockquote>' +
-          "<div>" +
-          '<span class="quote-card__author">' + escapeHtml(t.author) + "</span>" +
-          '<span class="quote-card__role">' + escapeHtml(t.role) + "</span>" +
-          "</div>" +
-          "</article>"
-        );
-      })
-      .join("");
-  }
-
-  /* ------------------------------------------------------------------------
-     Order Tray ("Phiếu Chọn Món")
-     ------------------------------------------------------------------------ */
-  function findMenuItemById(id) {
-    return DATA.menuItems.find(function (m) {
-      return m.id === id;
+  function makePinIcon(colorHex) {
+    return window.L.divIcon({
+      className: "custom-leaflet-pin",
+      html:
+        '<div style="width:28px;height:28px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:' +
+        colorHex +
+        ';border:2.5px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,0.3);display:grid;place-items:center;">' +
+        '<span style="width:8px;height:8px;border-radius:50%;background:#faf7f1;transform:rotate(45deg);display:block;"></span>' +
+        "</div>",
+      iconSize: [28, 28],
+      iconAnchor: [14, 28],
+      popupAnchor: [0, -28]
     });
   }
 
-  function pruneUnavailableTrayItems() {
-    let changed = false;
-    Object.keys(state.tray).forEach(function (id) {
-      const item = findMenuItemById(id);
-      if (!item || item.status === "out_of_stock" || item.status === "hidden") {
-        delete state.tray[id];
-        changed = true;
-      }
-    });
-    if (changed) saveTray();
-  }
+  function renderLeafletMap(filteredEateries) {
+    const mapEl = document.getElementById("communityMap");
+    if (!mapEl) return;
 
-  function addItemToTray(id) {
-    const item = findMenuItemById(id);
-    if (!item || item.status === "out_of_stock" || item.status === "hidden") return;
-    state.tray[id] = (state.tray[id] || 0) + 1;
-    saveTray();
-    updateTrayUI();
-    syncAddButtons();
-    showToast('Đã thêm "' + item.name + '" vào Phiếu chọn món');
-  }
-
-  function changeTrayQty(id, delta) {
-    const current = state.tray[id] || 0;
-    const next = current + delta;
-    if (next <= 0) {
-      delete state.tray[id];
-    } else {
-      state.tray[id] = next;
-    }
-    saveTray();
-    updateTrayUI();
-    syncAddButtons();
-  }
-
-  function clearTray() {
-    state.tray = {};
-    saveTray();
-    updateTrayUI();
-    syncAddButtons();
-    showToast("Đã xóa toàn bộ Phiếu chọn món");
-  }
-
-  function syncAddButtons() {
-    document.querySelectorAll("[data-add-item]").forEach(function (btn) {
-      const id = btn.getAttribute("data-add-item");
-      const qty = state.tray[id] || 0;
-      if (qty > 0) {
-        btn.classList.add("is-in-tray");
-        btn.textContent = "✓ Đã chọn (" + qty + ")";
-      } else {
-        btn.classList.remove("is-in-tray");
-        btn.textContent = "+ Chọn món";
-      }
-    });
-  }
-
-  function buildTrayMessage() {
-    const entries = Object.keys(state.tray)
-      .map(function (id) {
-        const item = findMenuItemById(id);
-        return item && item.status !== "out_of_stock" ? { item: item, qty: state.tray[id] } : null;
-      })
-      .filter(Boolean);
-
-    if (entries.length === 0) return "";
-
-    let total = 0;
-    const lines = [
-      "Xin chào " + DATA.brand.name + ", mình muốn đặt các món chay sau:"
-    ];
-
-    entries.forEach(function (entry, idx) {
-      const sub = entry.item.price * entry.qty;
-      total += sub;
-      lines.push(
-        (idx + 1) + ". " + entry.item.name + " x" + entry.qty + " — " + formatVND(sub)
-      );
-    });
-
-    lines.push("Tạm tính: " + formatVND(total));
-
-    const noteInput = document.getElementById("trayCustomerNote");
-    if (noteInput && noteInput.value.trim()) {
-      lines.push("Ghi chú: " + noteInput.value.trim());
-    }
-    lines.push("Nhờ quán xác nhận giúp mình nhé. Cảm ơn quán!");
-
-    return lines.join("\n");
-  }
-
-  function updateTrayUI() {
-    const body = document.getElementById("trayBody");
-    const footer = document.getElementById("trayFooter");
-    const totalEl = document.getElementById("trayTotalAmount");
-    const headerCount = document.getElementById("headerTrayCount");
-    const floatingBtn = document.getElementById("floatingTrayBtn");
-    const floatingCount = document.getElementById("floatingTrayCount");
-
-    const entries = Object.keys(state.tray)
-      .map(function (id) {
-        const item = findMenuItemById(id);
-        return item && item.status !== "out_of_stock" ? { item: item, qty: state.tray[id] } : null;
-      })
-      .filter(Boolean);
-
-    const totalQty = entries.reduce(function (sum, e) {
-      return sum + e.qty;
-    }, 0);
-    const totalPrice = entries.reduce(function (sum, e) {
-      return sum + e.item.price * e.qty;
-    }, 0);
-
-    if (headerCount) headerCount.textContent = String(totalQty);
-    if (floatingCount) floatingCount.textContent = String(totalQty);
-    if (floatingBtn) floatingBtn.hidden = totalQty === 0;
-    if (totalEl) totalEl.textContent = formatVND(totalPrice);
-
-    if (!body) return;
-
-    if (entries.length === 0) {
-      body.innerHTML =
-        '<div class="tray-empty">' +
-        "<p>Phiếu chọn món đang trống.<br/>Hãy nhấn <strong>+ Chọn món</strong> trong thực đơn để tạo danh sách đặt món nhanh qua Zalo.</p>" +
-        '<a href="#thuc-don" class="btn btn--outline btn--sm" id="trayGoMenuLink">Xem thực đơn ngay</a>' +
-        "</div>";
-      if (footer) footer.hidden = true;
-      const goLink = document.getElementById("trayGoMenuLink");
-      if (goLink) {
-        goLink.addEventListener("click", closeTrayDrawer);
-      }
+    if (typeof window.L === "undefined") {
+      mapEl.innerHTML =
+        '<div style="padding:2rem;text-align:center;color:#4c564e;">Đang tải thư viện bản đồ OpenStreetMap... Vui lòng kiểm tra kết nối mạng và thử lại.</div>';
       return;
     }
 
-    if (footer) footer.hidden = false;
+    if (!state.mapInstance) {
+      state.mapInstance = window.L.map(mapEl, { scrollWheelZoom: false }).setView([10.795, 106.695], 12);
+      window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
+      }).addTo(state.mapInstance);
+      state.mapLayerGroup = window.L.layerGroup().addTo(state.mapInstance);
+    }
 
-    body.innerHTML = entries
-      .map(function (e) {
+    state.mapLayerGroup.clearLayers();
+
+    const pinEatery = makePinIcon("#1D3329");
+    const pinCharity = makePinIcon("#C05621");
+    const bounds = [];
+
+    (filteredEateries || []).forEach(function (e) {
+      if (e.lat === null || e.lng === null) return;
+      const isCharity = e.phatComTuThien || normalizeVN(e.priceRange).includes("0d");
+      const marker = window.L.marker([e.lat, e.lng], { icon: isCharity ? pinCharity : pinEatery });
+      const popupHtml =
+        '<h4 class="map-popup__title">' + escapeHtml(e.name) + "</h4>" +
+        '<p class="map-popup__meta">' +
+        escapeHtml(e.type) + " · <strong>" + escapeHtml(e.priceRange) + "</strong><br/>" +
+        escapeHtml(e.address) + "<br/>" +
+        "Giờ mở: " + escapeHtml(e.hours) +
+        "</p>" +
+        '<div class="map-popup__actions">' +
+        '<a class="map-popup__btn map-popup__btn--primary" href="' + escapeHtml(e.mapsUrl) + '" target="_blank" rel="noopener noreferrer">Chỉ đường ↗</a>' +
+        '<button type="button" class="map-popup__btn" data-view-eatery="' + escapeHtml(e.id) + '">Chi tiết</button>' +
+        "</div>";
+      marker.bindPopup(popupHtml);
+      marker.addTo(state.mapLayerGroup);
+      bounds.push([e.lat, e.lng]);
+    });
+
+    const showKitchensCb = document.getElementById("mapShowKitchens");
+    if (!showKitchensCb || showKitchensCb.checked) {
+      (DATA.charityKitchens || []).forEach(function (k) {
+        if (k.status === "hidden" || k.lat === null || k.lng === null) return;
+        const marker = window.L.marker([k.lat, k.lng], { icon: pinCharity });
+        const popupHtml =
+          '<h4 class="map-popup__title">🍚 ' + escapeHtml(k.name) + "</h4>" +
+          '<p class="map-popup__meta">' +
+          "<strong>Lịch phát:</strong> " + escapeHtml(k.schedule) + "<br/>" +
+          "<strong>Giờ:</strong> " + escapeHtml(k.time) + "<br/>" +
+          escapeHtml(k.location) +
+          "</p>" +
+          '<div class="map-popup__actions">' +
+          '<a class="map-popup__btn map-popup__btn--primary" href="' + escapeHtml(k.mapsUrl) + '" target="_blank" rel="noopener noreferrer">Chỉ đường ↗</a>' +
+          "</div>";
+        marker.bindPopup(popupHtml);
+        marker.addTo(state.mapLayerGroup);
+        bounds.push([k.lat, k.lng]);
+      });
+    }
+
+    setTimeout(function () {
+      if (!state.mapInstance) return;
+      state.mapInstance.invalidateSize();
+      if (bounds.length > 0) {
+        state.mapInstance.fitBounds(bounds, { padding: [36, 36], maxZoom: 14 });
+      }
+    }, 60);
+  }
+
+  /* ------------------------------------------------------------------------
+     Section 2: Free 0-Đồng Charity Kitchens
+     ------------------------------------------------------------------------ */
+  function renderKitchens() {
+    const grid = document.getElementById("kitchensGrid");
+    const provSel = document.getElementById("filterKitchenProvince");
+    if (!grid) return;
+
+    const visibleAll = (DATA.charityKitchens || []).filter(function (k) { return k.status !== "hidden"; });
+
+    if (provSel) {
+      const areas = Array.from(
+        new Set(visibleAll.map(function (k) { return k.district || k.province; }).filter(Boolean))
+      );
+      provSel.innerHTML =
+        '<option value="all">Tất cả khu vực (' + visibleAll.length + " điểm)</option>" +
+        areas.map(function (a) { return '<option value="' + escapeHtml(a) + '">' + escapeHtml(a) + "</option>"; }).join("");
+      if (areas.includes(state.kitchenProvince)) provSel.value = state.kitchenProvince;
+      else state.kitchenProvince = "all";
+    }
+
+    const filtered = visibleAll.filter(function (k) {
+      return state.kitchenProvince === "all" || k.district === state.kitchenProvince || k.province === state.kitchenProvince;
+    });
+
+    grid.innerHTML = filtered
+      .map(function (k) {
+        const isPaused = k.status === "paused";
         return (
-          '<div class="tray-item">' +
-          '<div class="tray-item__info">' +
-          '<span class="tray-item__name">' + escapeHtml(e.item.name) + "</span>" +
-          '<span class="tray-item__price">' + formatVND(e.item.price * e.qty) + "</span>" +
+          '<article class="kitchen-card reveal">' +
+          '<div class="kitchen-card__top">' +
+          '<span class="kitchen-card__pill">' + (isPaused ? "Tạm ngưng" : "Miễn phí 0 đồng") + "</span>" +
+          '<span class="kitchen-card__area">📍 ' + escapeHtml([k.district, k.province].filter(Boolean).join(", ")) + "</span>" +
           "</div>" +
-          '<div class="qty-stepper">' +
-          '<button type="button" data-qty-dec="' + escapeHtml(e.item.id) + '" aria-label="Giảm số lượng">−</button>' +
-          "<span>" + e.qty + "</span>" +
-          '<button type="button" data-qty-inc="' + escapeHtml(e.item.id) + '" aria-label="Tăng số lượng">+</button>' +
+          '<h3 class="kitchen-card__title">' + escapeHtml(k.name) + "</h3>" +
+          '<ul class="kitchen-details">' +
+          "<li><strong>Lịch phát:</strong> " + escapeHtml(k.schedule) + "</li>" +
+          "<li><strong>Khung giờ:</strong> " + escapeHtml(k.time) + "</li>" +
+          "<li><strong>Địa điểm:</strong> " + escapeHtml(k.location) + "</li>" +
+          (k.portions ? "<li><strong>Dự kiến:</strong> " + escapeHtml(k.portions) + "</li>" : "") +
+          "<li><strong>Đơn vị:</strong> " + escapeHtml(k.organizer) + (k.contact ? " (" + escapeHtml(k.contact) + ")" : "") + "</li>" +
+          (k.note ? "<li><em>" + escapeHtml(k.note) + "</em></li>" : "") +
+          "</ul>" +
+          '<div class="kitchen-card__actions">' +
+          '<a href="' + escapeHtml(k.mapsUrl) + '" target="_blank" rel="noopener noreferrer" class="btn btn--accent btn--sm">Chỉ đường ↗</a>' +
+          '<button type="button" class="btn btn--glass btn--sm" data-share-kitchen="' + escapeHtml(k.id) + '">Sao chép gửi người cần</button>' +
           "</div>" +
-          "</div>"
+          "</article>"
         );
       })
       .join("");
   }
 
-  function openTrayDrawer() {
-    const drawer = document.getElementById("trayDrawer");
-    const backdrop = document.getElementById("trayBackdrop");
-    if (!drawer || !backdrop) return;
-    backdrop.hidden = false;
-    drawer.classList.add("is-open");
-    drawer.setAttribute("aria-hidden", "false");
-    document.body.style.overflow = "hidden";
+  /* ------------------------------------------------------------------------
+     Section 3: Charity & Volunteer Activities
+     ------------------------------------------------------------------------ */
+  function getActivityStatusBadge(status) {
+    if (status === "completed") return { label: "✓ Đã hoàn thành", cls: "status-badge--completed" };
+    if (status === "ongoing") return { label: "● Đang thực hiện", cls: "status-badge--ongoing" };
+    return { label: "✦ Sắp diễn ra", cls: "status-badge--upcoming" };
   }
 
-  function closeTrayDrawer() {
-    const drawer = document.getElementById("trayDrawer");
-    const backdrop = document.getElementById("trayBackdrop");
-    if (!drawer || !backdrop) return;
-    drawer.classList.remove("is-open");
-    drawer.setAttribute("aria-hidden", "true");
-    backdrop.hidden = true;
-    document.body.style.overflow = "";
+  function renderActivities() {
+    const grid = document.getElementById("activitiesGrid");
+    if (!grid) return;
+
+    const filtered = (DATA.charityActivities || []).filter(function (a) {
+      if (a.status === "hidden") return false;
+      if (state.activityStatus !== "all" && a.status !== state.activityStatus) return false;
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      grid.innerHTML =
+        '<div class="menu-empty" style="grid-column:1/-1"><p>Chưa có hoạt động nào ở mục này. Mời bạn xem các mục khác hoặc gửi tin thiện nguyện mới.</p></div>';
+      return;
+    }
+
+    grid.innerHTML = filtered
+      .map(function (a) {
+        const st = getActivityStatusBadge(a.status);
+        return (
+          '<article class="activity-card reveal">' +
+          '<div class="activity-card__media">' +
+          '<img src="' + escapeHtml(resolveImg(a.image, FALLBACK_CHARITY_IMG)) + '" alt="' + escapeHtml(a.title) + '" loading="lazy" />' +
+          '<span class="status-badge ' + st.cls + '">' + st.label + "</span>" +
+          "</div>" +
+          '<div class="activity-card__body">' +
+          '<div class="activity-card__meta-top">' +
+          "<span>" + escapeHtml(a.category) + "</span>" +
+          (a.needVolunteers ? '<span class="tnv-badge">🤝 Cần Tình nguyện viên</span>' : "") +
+          "</div>" +
+          '<h3 class="activity-card__title">' + escapeHtml(a.title) + "</h3>" +
+          '<p class="activity-card__summary">' + escapeHtml(a.summary) + "</p>" +
+          '<div class="activity-card__facts">' +
+          "<div><strong>Thời gian:</strong> " + escapeHtml(a.date) + "</div>" +
+          "<div><strong>Địa điểm:</strong> " + escapeHtml(a.location) + "</div>" +
+          (a.goal ? "<div><strong>Mục tiêu:</strong> " + escapeHtml(a.goal) + "</div>" : "") +
+          (a.result ? "<div><strong>Tiến độ / Kết quả:</strong> " + escapeHtml(a.result) + "</div>" : "") +
+          "</div>" +
+          '<div class="activity-card__actions">' +
+          '<button type="button" class="btn btn--outline btn--sm" data-view-activity="' + escapeHtml(a.id) + '">Xem nhật ký chi tiết</button>' +
+          (a.status !== "completed"
+            ? '<button type="button" class="btn btn--primary btn--sm" data-join-activity="' + escapeHtml(a.id) + '">Đăng ký chung tay</button>'
+            : "") +
+          "</div>" +
+          "</div>" +
+          "</article>"
+        );
+      })
+      .join("");
+
+    attachImageFallbacks(grid, FALLBACK_CHARITY_IMG);
   }
 
   /* ------------------------------------------------------------------------
-     Reservation Form Logic
+     Section 4: Transparency Log (auto-hides if empty!)
      ------------------------------------------------------------------------ */
-  function initReservationForm() {
-    if (state.reservationInitialized) return;
-    state.reservationInitialized = true;
+  function renderTransparency() {
+    const section = document.getElementById("minh-bach");
+    const navLink = document.getElementById("navTransparencyLink");
+    const tbody = document.getElementById("transparencyTableBody");
+    const sel = document.getElementById("filterTransparencyCampaign");
+    if (!section || !tbody) return;
 
-    const form = document.getElementById("reservationForm");
-    const dateInput = document.getElementById("resDate");
-    const timeSelect = document.getElementById("resTime");
-    const errorBox = document.getElementById("resError");
-    const previewBox = document.getElementById("resPreview");
-    const previewText = document.getElementById("resPreviewText");
-    const copyOnlyBtn = document.getElementById("copyResOnlyBtn");
+    const logs = (DATA.transparencyLogs || []).filter(function (l) { return l.status !== "hidden"; });
 
-    if (!form) return;
-
-    const now = new Date();
-    const yyyy = now.getFullYear();
-    const mm = String(now.getMonth() + 1).padStart(2, "0");
-    const dd = String(now.getDate()).padStart(2, "0");
-    const todayStr = yyyy + "-" + mm + "-" + dd;
-    if (dateInput) {
-      dateInput.min = todayStr;
-      dateInput.value = todayStr;
+    if (logs.length === 0) {
+      section.hidden = true;
+      if (navLink) navLink.hidden = true;
+      return;
     }
 
-    if (timeSelect && Array.isArray(DATA.reservationTimeSlots)) {
-      timeSelect.innerHTML = DATA.reservationTimeSlots
-        .map(function (slot) {
-          const selected = slot === "18:30" ? " selected" : "";
-          return '<option value="' + escapeHtml(slot) + '"' + selected + ">" + escapeHtml(slot) + "</option>";
+    section.hidden = false;
+    if (navLink) navLink.hidden = false;
+
+    if (sel) {
+      const campaigns = Array.from(new Set(logs.map(function (l) { return l.campaign; }).filter(Boolean)));
+      sel.innerHTML =
+        '<option value="all">Tất cả các đợt hoạt động (' + logs.length + " ghi nhận)</option>" +
+        campaigns.map(function (c) { return '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + "</option>"; }).join("");
+      if (campaigns.includes(state.transparencyCampaign)) sel.value = state.transparencyCampaign;
+      else state.transparencyCampaign = "all";
+    }
+
+    const filtered = logs.filter(function (l) {
+      return state.transparencyCampaign === "all" || l.campaign === state.transparencyCampaign;
+    });
+
+    tbody.innerHTML = filtered
+      .map(function (l) {
+        const isIncoming = normalizeVN(l.type).includes("tiep nhan");
+        const proofHtml = l.proofUrl
+          ? '<a href="' + escapeHtml(l.proofUrl) + '" target="_blank" rel="noopener noreferrer" class="text-action">Xem ảnh ↗</a>'
+          : '<span style="color:var(--ink-muted)">Lưu tại bếp</span>';
+        return (
+          "<tr>" +
+          "<td><strong>" + escapeHtml(l.date) + "</strong></td>" +
+          "<td>" + escapeHtml(l.campaign) + "</td>" +
+          '<td><span class="log-type ' + (isIncoming ? "log-type--in" : "log-type--out") + '">' + escapeHtml(l.type) + "</span></td>" +
+          "<td>" + escapeHtml(l.description) + "</td>" +
+          "<td><strong>" + escapeHtml(l.value) + "</strong></td>" +
+          "<td>" + proofHtml + "</td>" +
+          "</tr>"
+        );
+      })
+      .join("");
+  }
+
+  /* ------------------------------------------------------------------------
+     Section 5: Commitments & Community Stories
+     ------------------------------------------------------------------------ */
+  function renderCommitmentsAndStories() {
+    const cGrid = document.getElementById("commitmentsGrid");
+    if (cGrid && Array.isArray(DATA.commitments)) {
+      cGrid.innerHTML = DATA.commitments
+        .map(function (c) {
+          return (
+            '<article class="commitment-item">' +
+            '<span class="commitment-item__num">CAM KẾT ' + escapeHtml(c.badge) + "</span>" +
+            "<h3>" + escapeHtml(c.title) + "</h3>" +
+            "<p>" + escapeHtml(c.desc) + "</p>" +
+            "</article>"
+          );
         })
         .join("");
     }
 
-    function composeReservationMessage() {
-      const name = (document.getElementById("resName").value || "").trim();
-      const phone = (document.getElementById("resPhone").value || "").trim();
-      const date = document.getElementById("resDate").value;
-      const time = document.getElementById("resTime").value;
-      const guests = document.getElementById("resGuests").value;
-      const seating = document.getElementById("resSeating").value;
-      const note = (document.getElementById("resNote").value || "").trim();
-
-      if (!name || !phone || !date || !time) {
-        errorBox.textContent = "Vui lòng điền Họ tên, Số điện thoại, Ngày và Khung giờ dùng bữa.";
-        errorBox.hidden = false;
-        return null;
-      }
-
-      errorBox.hidden = true;
-
-      const dateParts = date.split("-");
-      const formattedDate = dateParts.length === 3 ? dateParts[2] + "/" + dateParts[1] + "/" + dateParts[0] : date;
-
-      const dietaryList = Array.from(form.querySelectorAll('input[name="dietary"]:checked')).map(function (cb) {
-        return cb.value;
-      });
-
-      const lines = [
-        "ĐẶT BÀN — " + DATA.brand.name.toUpperCase(),
-        "• Khách hàng: " + name,
-        "• Số điện thoại: " + phone,
-        "• Thời gian: " + time + " ngày " + formattedDate,
-        "• Số lượng: " + guests,
-        "• Không gian: " + seating
-      ];
-
-      if (dietaryList.length > 0) {
-        lines.push("• Nhu cầu chay: " + dietaryList.join(", "));
-      }
-      if (note) {
-        lines.push("• Ghi chú: " + note);
-      }
-      lines.push("Nhờ quán xác nhận bàn giúp mình nhé. Xin cảm ơn!");
-
-      return lines.join("\n");
-    }
-
-    form.addEventListener("submit", async function (e) {
-      e.preventDefault();
-      const message = composeReservationMessage();
-      if (!message) return;
-
-      await copyToClipboard(message);
-      previewText.textContent = message;
-      previewBox.hidden = false;
-      showToast("Đã sao chép tin nhắn đặt bàn! Đang mở Zalo...");
-
-      window.open(getZaloUrl(), "_blank", "noopener,noreferrer");
-    });
-
-    if (copyOnlyBtn) {
-      copyOnlyBtn.addEventListener("click", async function () {
-        const message = composeReservationMessage();
-        if (!message) return;
-
-        await copyToClipboard(message);
-        previewText.textContent = message;
-        previewBox.hidden = false;
-        showToast("Đã sao chép nội dung đặt bàn — bạn có thể dán vào Zalo bất cứ lúc nào!");
-      });
+    const sGrid = document.getElementById("storiesGrid");
+    if (sGrid && Array.isArray(DATA.stories)) {
+      sGrid.innerHTML = DATA.stories
+        .filter(function (s) { return s.status !== "hidden"; })
+        .map(function (s) {
+          return (
+            '<article class="quote-card reveal">' +
+            '<h3 class="quote-card__title">' + escapeHtml(s.title) + "</h3>" +
+            '<p class="quote-card__text">“' + escapeHtml(s.summary) + '”</p>' +
+            "<div>" +
+            '<span class="quote-card__author">' + escapeHtml(s.author) + "</span>" +
+            '<span class="quote-card__role">' + escapeHtml([s.role, s.date].filter(Boolean).join(" · ")) + "</span>" +
+            "</div>" +
+            "</article>"
+          );
+        })
+        .join("");
     }
   }
 
   /* ------------------------------------------------------------------------
-     Event Delegation & Navigation Polish
+     Detail Modal (Eateries & Charity Activities) + Deep-Link Share
+     ------------------------------------------------------------------------ */
+  function openDetailModal(html) {
+    const backdrop = document.getElementById("detailModalBackdrop");
+    const body = document.getElementById("detailModalBody");
+    if (!backdrop || !body) return;
+    body.innerHTML = html;
+    backdrop.hidden = false;
+    document.body.style.overflow = "hidden";
+    attachImageFallbacks(body, FALLBACK_EATERY_IMG);
+  }
+
+  function closeDetailModal() {
+    const backdrop = document.getElementById("detailModalBackdrop");
+    if (!backdrop) return;
+    backdrop.hidden = true;
+    document.body.style.overflow = "";
+  }
+
+  function openEateryDetail(id) {
+    const e = (DATA.eateries || []).find(function (item) { return item.id === id; });
+    if (!e) return;
+
+    const shareUrl = window.location.origin + window.location.pathname + "?quan=" + encodeURIComponent(e.id);
+    const html =
+      '<img class="modal-hero-img" src="' + escapeHtml(resolveImg(e.image, FALLBACK_EATERY_IMG)) + '" alt="' + escapeHtml(e.name) + '" />' +
+      '<div class="modal-body-pad">' +
+      '<div class="eatery-card__tags">' +
+      '<span class="tag-pill tag-pill--pure">' + escapeHtml(e.type) + "</span>" +
+      '<span class="tag-pill tag-pill--price">' + escapeHtml(e.priceRange) + "</span>" +
+      (e.phatComTuThien ? '<span class="tag-pill tag-pill--charity">❤️ Có phát cơm từ thiện</span>' : "") +
+      (e.khongNguTan ? '<span class="tag-pill tag-pill--pure">🌿 Không ngũ tân</span>' : "") +
+      "</div>" +
+      '<h2 class="modal-title" id="detailModalTitle">' + escapeHtml(e.name) + "</h2>" +
+      '<ul class="modal-info-list">' +
+      "<li><strong>Địa chỉ:</strong> " + escapeHtml(e.address) + " (" + escapeHtml([e.district, e.province].filter(Boolean).join(", ")) + ")</li>" +
+      "<li><strong>Giờ mở cửa:</strong> " + escapeHtml(e.hours) + "</li>" +
+      (e.phone ? '<li><strong>Điện thoại:</strong> <a href="' + escapeHtml(getTelUrl(e.phone)) + '" class="text-action">' + escapeHtml(e.phone) + "</a></li>" : "") +
+      (e.signatureDishes ? "<li><strong>Món nổi bật:</strong> " + escapeHtml(e.signatureDishes) + "</li>" : "") +
+      "<li><strong>Người giới thiệu:</strong> " + escapeHtml(e.contributor) + "</li>" +
+      "</ul>" +
+      (e.note ? '<p class="modal-prose">' + escapeHtml(e.note) + "</p>" : "") +
+      '<div class="modal-actions">' +
+      '<a href="' + escapeHtml(e.mapsUrl) + '" target="_blank" rel="noopener noreferrer" class="btn btn--primary">Mở chỉ đường Google Maps ↗</a>' +
+      '<button type="button" class="btn btn--outline" data-copy-link="' + escapeHtml(shareUrl) + '">Sao chép link chia sẻ quán</button>' +
+      "</div>" +
+      "</div>";
+
+    openDetailModal(html);
+  }
+
+  function openActivityDetail(id) {
+    const a = (DATA.charityActivities || []).find(function (item) { return item.id === id; });
+    if (!a) return;
+
+    const st = getActivityStatusBadge(a.status);
+    const shareUrl = window.location.origin + window.location.pathname + "?hd=" + encodeURIComponent(a.id);
+
+    const html =
+      '<img class="modal-hero-img" src="' + escapeHtml(resolveImg(a.image, FALLBACK_CHARITY_IMG)) + '" alt="' + escapeHtml(a.title) + '" />' +
+      '<div class="modal-body-pad">' +
+      '<div class="eatery-card__tags">' +
+      '<span class="tag-pill tag-pill--pure">' + escapeHtml(a.category) + "</span>" +
+      '<span class="tag-pill tag-pill--price">' + st.label + "</span>" +
+      "</div>" +
+      '<h2 class="modal-title" id="detailModalTitle">' + escapeHtml(a.title) + "</h2>" +
+      '<ul class="modal-info-list">' +
+      "<li><strong>Thời gian:</strong> " + escapeHtml(a.date) + "</li>" +
+      "<li><strong>Địa điểm:</strong> " + escapeHtml(a.location) + "</li>" +
+      (a.goal ? "<li><strong>Mục tiêu:</strong> " + escapeHtml(a.goal) + "</li>" : "") +
+      (a.result ? "<li><strong>Tiến độ / Kết quả:</strong> " + escapeHtml(a.result) + "</li>" : "") +
+      "</ul>" +
+      '<p class="modal-prose">' + escapeHtml(a.content || a.summary) + "</p>" +
+      '<div class="modal-actions">' +
+      (a.status !== "completed"
+        ? '<button type="button" class="btn btn--primary" data-join-activity="' + escapeHtml(a.id) + '">Đăng ký tham gia / Chung tay</button>'
+        : "") +
+      (a.transparencyUrl
+        ? '<a href="' + escapeHtml(a.transparencyUrl) + '" class="btn btn--outline" id="modalGoTransparency">Xem công khai minh bạch</a>'
+        : "") +
+      '<button type="button" class="btn btn--outline" data-copy-link="' + escapeHtml(shareUrl) + '">Sao chép link lan tỏa</button>' +
+      "</div>" +
+      "</div>";
+
+    openDetailModal(html);
+
+    const goTrans = document.getElementById("modalGoTransparency");
+    if (goTrans && a.transparencyUrl && a.transparencyUrl.startsWith("#")) {
+      goTrans.addEventListener("click", closeDetailModal);
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Section 6: Tabbed Contribution Forms (Eatery / Charity / Volunteer)
+     ------------------------------------------------------------------------ */
+  function switchContribTab(tabName) {
+    state.contribTab = tabName;
+    document.querySelectorAll("[data-contrib-tab]").forEach(function (btn) {
+      const active = btn.getAttribute("data-contrib-tab") === tabName;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-selected", String(active));
+    });
+
+    const map = {
+      eatery: document.getElementById("formContribEatery"),
+      charity: document.getElementById("formContribCharity"),
+      volunteer: document.getElementById("formContribVolunteer")
+    };
+    Object.keys(map).forEach(function (k) {
+      if (map[k]) map[k].hidden = k !== tabName;
+    });
+
+    updateGoogleFormBanner();
+  }
+
+  function updateGoogleFormBanner() {
+    const banner = document.getElementById("gformBanner");
+    const link = document.getElementById("gformBannerLink");
+    if (!banner || !link || !DATA.contact) return;
+
+    const urlByTab = {
+      eatery: DATA.contact.formSubmitEateryUrl,
+      charity: DATA.contact.formSubmitCharityUrl,
+      volunteer: DATA.contact.formVolunteerUrl
+    };
+    const url = (urlByTab[state.contribTab] || "").trim();
+    if (url) {
+      link.href = url;
+      banner.hidden = false;
+    } else {
+      banner.hidden = true;
+    }
+  }
+
+  async function dispatchContribution(message, openZalo) {
+    const preview = document.getElementById("contribPreview");
+    const previewText = document.getElementById("contribPreviewText");
+    await copyToClipboard(message);
+    if (preview && previewText) {
+      previewText.textContent = message;
+      preview.hidden = false;
+    }
+    showToast("Đã sao chép nội dung đóng góp! " + (openZalo ? "Đang mở Zalo Ban điều phối..." : ""));
+    if (openZalo) {
+      window.open(getZaloUrl(), "_blank", "noopener,noreferrer");
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Event Listeners
      ------------------------------------------------------------------------ */
   function bindEvents() {
     if (state.eventsBound) return;
     state.eventsBound = true;
 
     const sampleBar = document.getElementById("sampleBar");
-    const sampleBarClose = document.getElementById("sampleBarClose");
-    if (sampleBar && sampleBarClose) {
-      sampleBarClose.addEventListener("click", function () {
+    const sampleClose = document.getElementById("sampleBarClose");
+    if (sampleBar && sampleClose) {
+      sampleClose.addEventListener("click", function () {
         sampleBar.hidden = true;
-        try {
-          sessionStorage.setItem(STORAGE_KEY_NOTICE, "1");
-        } catch (e) {}
+        try { sessionStorage.setItem(STORAGE_KEY_NOTICE, "1"); } catch (e) {}
       });
     }
 
-    // Menu category tabs
-    const tabsEl = document.getElementById("menuTabs");
-    if (tabsEl) {
-      tabsEl.addEventListener("click", function (e) {
-        const btn = e.target.closest("[data-category]");
-        if (!btn) return;
-        state.category = btn.getAttribute("data-category");
-        renderMenuTabs();
-        renderMenuGrid();
+    // Hero search
+    const heroForm = document.getElementById("heroSearchForm");
+    const heroInput = document.getElementById("heroSearchInput");
+    const eaterySearch = document.getElementById("eaterySearch");
+    if (heroForm && heroInput) {
+      heroForm.addEventListener("submit", function (e) {
+        e.preventDefault();
+        state.search = heroInput.value.trim();
+        if (eaterySearch) eaterySearch.value = state.search;
+        renderEateries();
+        const target = document.getElementById("quan-chay");
+        if (target) target.scrollIntoView({ behavior: "smooth" });
       });
     }
 
-    // Dietary tag filter chips
-    document.querySelectorAll(".filter-chip").forEach(function (chip) {
-      chip.addEventListener("click", function () {
-        state.tag = chip.getAttribute("data-tag") || "all";
-        document.querySelectorAll(".filter-chip").forEach(function (c) {
-          c.classList.toggle("is-active", c === chip);
-        });
-        renderMenuGrid();
-      });
-    });
-
-    // Live Vietnamese search
-    const searchInput = document.getElementById("menuSearch");
-    if (searchInput) {
-      searchInput.addEventListener("input", function () {
-        state.search = searchInput.value;
-        renderMenuGrid();
-      });
-    }
-
-    const resetBtn = document.getElementById("resetMenuFilterBtn");
-    if (resetBtn) {
-      resetBtn.addEventListener("click", function () {
-        state.category = "all";
-        state.tag = "all";
-        state.search = "";
-        if (searchInput) searchInput.value = "";
-        document.querySelectorAll(".filter-chip").forEach(function (c) {
-          c.classList.toggle("is-active", c.getAttribute("data-tag") === "all");
-        });
-        renderMenuTabs();
-        renderMenuGrid();
-      });
-    }
-
-    // Global click delegation for + Chọn món & Combo booking
-    document.addEventListener("click", async function (e) {
-      const addBtn = e.target.closest("[data-add-item]");
-      if (addBtn) {
-        addItemToTray(addBtn.getAttribute("data-add-item"));
-        return;
-      }
-
-      const decBtn = e.target.closest("[data-qty-dec]");
-      if (decBtn) {
-        changeTrayQty(decBtn.getAttribute("data-qty-dec"), -1);
-        return;
-      }
-
-      const incBtn = e.target.closest("[data-qty-inc]");
-      if (incBtn) {
-        changeTrayQty(incBtn.getAttribute("data-qty-inc"), 1);
-        return;
-      }
-
-      const comboBtn = e.target.closest("[data-book-combo]");
-      if (comboBtn) {
-        const comboId = comboBtn.getAttribute("data-book-combo");
-        const combo = DATA.combos.find(function (c) {
-          return c.id === comboId;
-        });
-        if (!combo) return;
-
-        const noteField = document.getElementById("resNote");
-        if (noteField) {
-          noteField.value = "Đặt trước " + combo.name + " (" + combo.serving + " — " + formatVND(combo.price) + ")";
+    // Hero quick pills
+    document.querySelectorAll("[data-quick-filter]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const mode = btn.getAttribute("data-quick-filter");
+        if (mode === "kitchens") {
+          const sec = document.getElementById("bep-0-dong");
+          if (sec) sec.scrollIntoView({ behavior: "smooth" });
+          return;
         }
+        resetEateryFilters(false);
+        if (mode === "free") {
+          state.onlyCharity = true;
+          document.getElementById("chipCharity").classList.add("is-active");
+          document.getElementById("chipCharity").setAttribute("aria-pressed", "true");
+        } else if (mode === "budget") {
+          state.price = "Dưới 35k";
+          document.getElementById("filterPrice").value = "Dưới 35k";
+        } else if (mode === "pure") {
+          state.onlyPure = true;
+          document.getElementById("chipPure").classList.add("is-active");
+          document.getElementById("chipPure").setAttribute("aria-pressed", "true");
+        } else if (mode === "map") {
+          setViewMode("map");
+        }
+        renderEateries();
+        const sec = document.getElementById("quan-chay");
+        if (sec) sec.scrollIntoView({ behavior: "smooth" });
+      });
+    });
+
+    // Directory View Switcher
+    const viewListBtn = document.getElementById("viewListBtn");
+    const viewMapBtn = document.getElementById("viewMapBtn");
+    function setViewMode(mode) {
+      state.viewMode = mode;
+      if (viewListBtn) {
+        viewListBtn.classList.toggle("is-active", mode === "list");
+        viewListBtn.setAttribute("aria-pressed", String(mode === "list"));
+      }
+      if (viewMapBtn) {
+        viewMapBtn.classList.toggle("is-active", mode === "map");
+        viewMapBtn.setAttribute("aria-pressed", String(mode === "map"));
+      }
+      renderEateries();
+    }
+    if (viewListBtn) viewListBtn.addEventListener("click", function () { setViewMode("list"); });
+    if (viewMapBtn) viewMapBtn.addEventListener("click", function () { setViewMode("map"); });
+
+    const viewKitchensOnMapBtn = document.getElementById("viewKitchensOnMapBtn");
+    if (viewKitchensOnMapBtn) {
+      viewKitchensOnMapBtn.addEventListener("click", function () {
+        const cb = document.getElementById("mapShowKitchens");
+        if (cb) cb.checked = true;
+        setViewMode("map");
+        const sec = document.getElementById("quan-chay");
+        if (sec) sec.scrollIntoView({ behavior: "smooth" });
+      });
+    }
+
+    const mapShowKitchens = document.getElementById("mapShowKitchens");
+    if (mapShowKitchens) {
+      mapShowKitchens.addEventListener("change", function () {
+        if (state.viewMode === "map") renderEateries();
+      });
+    }
+
+    // Eatery filters
+    if (eaterySearch) {
+      eaterySearch.addEventListener("input", function () {
+        state.search = eaterySearch.value;
+        renderEateries();
+      });
+    }
+
+    const filterProvince = document.getElementById("filterProvince");
+    if (filterProvince) {
+      filterProvince.addEventListener("change", function () {
+        state.province = filterProvince.value;
+        state.district = "all";
+        populateDistrictDropdown();
+        renderEateries();
+      });
+    }
+
+    const filterDistrict = document.getElementById("filterDistrict");
+    if (filterDistrict) {
+      filterDistrict.addEventListener("change", function () {
+        state.district = filterDistrict.value;
+        renderEateries();
+      });
+    }
+
+    const filterType = document.getElementById("filterType");
+    if (filterType) {
+      filterType.addEventListener("change", function () {
+        state.type = filterType.value;
+        renderEateries();
+      });
+    }
+
+    const filterPrice = document.getElementById("filterPrice");
+    if (filterPrice) {
+      filterPrice.addEventListener("change", function () {
+        state.price = filterPrice.value;
+        renderEateries();
+      });
+    }
+
+    const chipCharity = document.getElementById("chipCharity");
+    if (chipCharity) {
+      chipCharity.addEventListener("click", function () {
+        state.onlyCharity = !state.onlyCharity;
+        chipCharity.classList.toggle("is-active", state.onlyCharity);
+        chipCharity.setAttribute("aria-pressed", String(state.onlyCharity));
+        renderEateries();
+      });
+    }
+
+    const chipPure = document.getElementById("chipPure");
+    if (chipPure) {
+      chipPure.addEventListener("click", function () {
+        state.onlyPure = !state.onlyPure;
+        chipPure.classList.toggle("is-active", state.onlyPure);
+        chipPure.setAttribute("aria-pressed", String(state.onlyPure));
+        renderEateries();
+      });
+    }
+
+    const chipNearMe = document.getElementById("chipNearMe");
+    const gpsStatus = document.getElementById("gpsStatus");
+    if (chipNearMe) {
+      chipNearMe.addEventListener("click", function () {
+        if (state.sortByDistance) {
+          state.sortByDistance = false;
+          chipNearMe.classList.remove("is-active");
+          chipNearMe.setAttribute("aria-pressed", "false");
+          if (gpsStatus) gpsStatus.textContent = "";
+          renderEateries();
+          return;
+        }
+        if (!navigator.geolocation) {
+          showToast("Trình duyệt không hỗ trợ định vị GPS.");
+          return;
+        }
+        if (gpsStatus) gpsStatus.textContent = "Đang xác định vị trí của bạn...";
+        navigator.geolocation.getCurrentPosition(
+          function (pos) {
+            state.userCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+            state.sortByDistance = true;
+            chipNearMe.classList.add("is-active");
+            chipNearMe.setAttribute("aria-pressed", "true");
+            if (gpsStatus) gpsStatus.textContent = "✓ Đã sắp xếp quán từ gần bạn nhất";
+            renderEateries();
+          },
+          function () {
+            if (gpsStatus) gpsStatus.textContent = "";
+            showToast("Không lấy được vị trí GPS — bạn có thể lọc nhanh theo Quận/Huyện nhé.");
+          },
+          { timeout: 7000 }
+        );
+      });
+    }
+
+    function resetEateryFilters(doRender) {
+      state.search = "";
+      state.province = "all";
+      state.district = "all";
+      state.type = "all";
+      state.price = "all";
+      state.onlyCharity = false;
+      state.onlyPure = false;
+      state.sortByDistance = false;
+      if (eaterySearch) eaterySearch.value = "";
+      if (heroInput) heroInput.value = "";
+      if (filterProvince) filterProvince.value = "all";
+      populateDistrictDropdown();
+      if (filterType) filterType.value = "all";
+      if (filterPrice) filterPrice.value = "all";
+      if (chipCharity) { chipCharity.classList.remove("is-active"); chipCharity.setAttribute("aria-pressed", "false"); }
+      if (chipPure) { chipPure.classList.remove("is-active"); chipPure.setAttribute("aria-pressed", "false"); }
+      if (chipNearMe) { chipNearMe.classList.remove("is-active"); chipNearMe.setAttribute("aria-pressed", "false"); }
+      if (gpsStatus) gpsStatus.textContent = "";
+      if (doRender !== false) renderEateries();
+    }
+
+    const resetBtn1 = document.getElementById("resetEateryFiltersBtn");
+    const resetBtn2 = document.getElementById("resetEmptyEateryBtn");
+    if (resetBtn1) resetBtn1.addEventListener("click", function () { resetEateryFilters(true); });
+    if (resetBtn2) resetBtn2.addEventListener("click", function () { resetEateryFilters(true); });
+
+    // Kitchen province filter
+    const kProv = document.getElementById("filterKitchenProvince");
+    if (kProv) {
+      kProv.addEventListener("change", function () {
+        state.kitchenProvince = kProv.value;
+        renderKitchens();
+        initRevealObserver();
+      });
+    }
+
+    // Activity status tabs
+    const actTabs = document.getElementById("activityTabs");
+    if (actTabs) {
+      actTabs.addEventListener("click", function (e) {
+        const btn = e.target.closest("[data-act-status]");
+        if (!btn) return;
+        state.activityStatus = btn.getAttribute("data-act-status");
+        actTabs.querySelectorAll("[data-act-status]").forEach(function (b) {
+          const active = b === btn;
+          b.classList.toggle("is-active", active);
+          b.setAttribute("aria-selected", String(active));
+        });
+        renderActivities();
+        initRevealObserver();
+      });
+    }
+
+    // Transparency filter
+    const tSel = document.getElementById("filterTransparencyCampaign");
+    if (tSel) {
+      tSel.addEventListener("change", function () {
+        state.transparencyCampaign = tSel.value;
+        renderTransparency();
+      });
+    }
+
+    // Contribution tabs
+    document.querySelectorAll("[data-contrib-tab]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        switchContribTab(btn.getAttribute("data-contrib-tab"));
+      });
+    });
+
+    // Global click delegation (Modals, Share kitchen, Join activity, Copy share link)
+    document.addEventListener("click", async function (e) {
+      const viewE = e.target.closest("[data-view-eatery]");
+      if (viewE) {
+        openEateryDetail(viewE.getAttribute("data-view-eatery"));
+        return;
+      }
+
+      const viewA = e.target.closest("[data-view-activity]");
+      if (viewA) {
+        openActivityDetail(viewA.getAttribute("data-view-activity"));
+        return;
+      }
+
+      const joinA = e.target.closest("[data-join-activity]");
+      if (joinA) {
+        const id = joinA.getAttribute("data-join-activity");
+        const act = (DATA.charityActivities || []).find(function (x) { return x.id === id; });
+        closeDetailModal();
+        if (act && act.registerUrl && !act.registerUrl.startsWith("#")) {
+          window.open(act.registerUrl, "_blank", "noopener,noreferrer");
+          return;
+        }
+        switchContribTab("volunteer");
+        const cvAct = document.getElementById("cvActivity");
+        if (cvAct && act) cvAct.value = act.title;
+        const sec = document.getElementById("dong-gop");
+        if (sec) sec.scrollIntoView({ behavior: "smooth" });
+        return;
+      }
+
+      const openContrib = e.target.closest("[data-open-contrib]");
+      if (openContrib) {
+        switchContribTab(openContrib.getAttribute("data-open-contrib"));
+        return;
+      }
+
+      const shareK = e.target.closest("[data-share-kitchen]");
+      if (shareK) {
+        const k = (DATA.charityKitchens || []).find(function (x) { return x.id === shareK.getAttribute("data-share-kitchen"); });
+        if (!k) return;
         const msg =
-          "Xin chào " + DATA.brand.name + ", mình muốn hỏi đặt " + combo.name +
-          " (" + combo.serving + ", " + formatVND(combo.price) + "). Nhờ quán tư vấn giúp mình nhé!";
+          "🍚 CHIA SẺ ĐIỂM PHÁT CƠM CHAY 0 ĐỒNG\n" +
+          "• " + k.name + "\n" +
+          "• Lịch phát: " + k.schedule + " (" + k.time + ")\n" +
+          "• Địa điểm: " + k.location + "\n" +
+          "• Bản đồ: " + k.mapsUrl + "\n" +
+          "Nguồn cộng đồng: https://dieutamchay.com";
         await copyToClipboard(msg);
-        showToast("Đã điền thông tin " + combo.name + " vào mục Đặt bàn & sao chép tin nhắn!");
-        const section = document.getElementById("dat-ban");
-        if (section) section.scrollIntoView({ behavior: "smooth" });
+        showToast("Đã sao chép thông tin bếp 0đ — bạn có thể dán gửi Zalo cho người cần!");
+        return;
+      }
+
+      const copyLink = e.target.closest("[data-copy-link]");
+      if (copyLink) {
+        await copyToClipboard(copyLink.getAttribute("data-copy-link"));
+        showToast("Đã sao chép đường link chia sẻ!");
       }
     });
 
-    // Tray drawer controls
-    const openTrayBtn = document.getElementById("openTrayBtn");
-    const floatingTrayBtn = document.getElementById("floatingTrayBtn");
-    const closeTrayBtn = document.getElementById("closeTrayBtn");
-    const trayBackdrop = document.getElementById("trayBackdrop");
-    const sendTrayZaloBtn = document.getElementById("sendTrayZaloBtn");
-    const copyTrayOnlyBtn = document.getElementById("copyTrayOnlyBtn");
-    const clearTrayBtn = document.getElementById("clearTrayBtn");
-
-    if (openTrayBtn) openTrayBtn.addEventListener("click", openTrayDrawer);
-    if (floatingTrayBtn) floatingTrayBtn.addEventListener("click", openTrayDrawer);
-    if (closeTrayBtn) closeTrayBtn.addEventListener("click", closeTrayDrawer);
-    if (trayBackdrop) trayBackdrop.addEventListener("click", closeTrayDrawer);
-    if (clearTrayBtn) clearTrayBtn.addEventListener("click", clearTray);
-
-    if (sendTrayZaloBtn) {
-      sendTrayZaloBtn.addEventListener("click", async function () {
-        const msg = buildTrayMessage();
-        if (!msg) return;
-        await copyToClipboard(msg);
-        showToast("Đã sao chép Phiếu chọn món! Đang mở Zalo để bạn dán gửi...");
-        window.open(getZaloUrl(), "_blank", "noopener,noreferrer");
+    // Modal close handlers
+    const modalBackdrop = document.getElementById("detailModalBackdrop");
+    const modalClose = document.getElementById("detailModalClose");
+    if (modalClose) modalClose.addEventListener("click", closeDetailModal);
+    if (modalBackdrop) {
+      modalBackdrop.addEventListener("click", function (e) {
+        if (e.target === modalBackdrop) closeDetailModal();
       });
     }
-
-    if (copyTrayOnlyBtn) {
-      copyTrayOnlyBtn.addEventListener("click", async function () {
-        const msg = buildTrayMessage();
-        if (!msg) return;
-        await copyToClipboard(msg);
-        showToast("Đã sao chép danh sách món vào bộ nhớ tạm!");
-      });
-    }
-
     document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") closeTrayDrawer();
+      if (e.key === "Escape") closeDetailModal();
     });
 
-    // Copy address
-    const copyAddressBtn = document.getElementById("copyAddressBtn");
-    if (copyAddressBtn) {
-      copyAddressBtn.addEventListener("click", async function () {
-        await copyToClipboard(DATA.contact.addressLine);
-        showToast("Đã sao chép địa chỉ quán!");
+    // Contribution Form Submissions
+    const fEatery = document.getElementById("formContribEatery");
+    if (fEatery) {
+      fEatery.addEventListener("submit", function (e) {
+        e.preventDefault();
+        const name = (document.getElementById("ceName").value || "").trim();
+        const area = (document.getElementById("ceArea").value || "").trim();
+        const addr = (document.getElementById("ceAddress").value || "").trim();
+        const err = document.getElementById("ceError");
+        if (!name || !area || !addr) {
+          err.textContent = "Vui lòng điền Tên quán, Quận/Tỉnh và Địa chỉ cụ thể.";
+          err.hidden = false;
+          return;
+        }
+        err.hidden = true;
+        const msg = [
+          "ĐỀ XUẤT QUÁN CHAY MỚI — DIEUTAMCHAY.COM",
+          "• Tên quán: " + name,
+          "• Loại hình: " + document.getElementById("ceType").value,
+          "• Khu vực: " + area,
+          "• Địa chỉ/Maps: " + addr,
+          "• Mức giá: " + document.getElementById("cePrice").value,
+          document.getElementById("ceHours").value.trim() ? "• Giờ & Món ngon: " + document.getElementById("ceHours").value.trim() : "",
+          document.getElementById("ceNote").value.trim() ? "• Ghi chú: " + document.getElementById("ceNote").value.trim() : "",
+          "• Người giới thiệu: " + (document.getElementById("ceSender").value.trim() || "Bạn đọc cộng đồng")
+        ].filter(Boolean).join("\n");
+        dispatchContribution(msg, true);
       });
     }
 
-    // Mobile menu toggle
+    const fCharity = document.getElementById("formContribCharity");
+    if (fCharity) {
+      fCharity.addEventListener("submit", function (e) {
+        e.preventDefault();
+        const title = (document.getElementById("ccTitle").value || "").trim();
+        const loc = (document.getElementById("ccLocation").value || "").trim();
+        const sched = (document.getElementById("ccSchedule").value || "").trim();
+        const contact = (document.getElementById("ccContact").value || "").trim();
+        const err = document.getElementById("ccError");
+        if (!title || !loc || !sched || !contact) {
+          err.textContent = "Vui lòng điền Tên chương trình/bếp, Địa điểm, Lịch phát và SĐT liên hệ xác minh.";
+          err.hidden = false;
+          return;
+        }
+        err.hidden = true;
+        const msg = [
+          "ĐĂNG TIN BẾP 0Đ / THIỆN NGUYỆN — DIEUTAMCHAY.COM",
+          "• Tên chương trình: " + title,
+          "• Địa điểm: " + loc,
+          "• Thời gian / Lịch phát: " + sched,
+          document.getElementById("ccOrg").value.trim() ? "• Đơn vị tổ chức: " + document.getElementById("ccOrg").value.trim() : "",
+          "• Liên hệ xác minh: " + contact,
+          document.getElementById("ccDesc").value.trim() ? "• Chi tiết: " + document.getElementById("ccDesc").value.trim() : ""
+        ].filter(Boolean).join("\n");
+        dispatchContribution(msg, true);
+      });
+    }
+
+    const fVol = document.getElementById("formContribVolunteer");
+    if (fVol) {
+      fVol.addEventListener("submit", function (e) {
+        e.preventDefault();
+        const name = (document.getElementById("cvName").value || "").trim();
+        const phone = (document.getElementById("cvPhone").value || "").trim();
+        const err = document.getElementById("cvError");
+        if (!name || !phone) {
+          err.textContent = "Vui lòng điền Họ tên và Số điện thoại / Zalo để Ban điều phối liên hệ.";
+          err.hidden = false;
+          return;
+        }
+        err.hidden = true;
+        const roles = Array.from(fVol.querySelectorAll('input[name="cvRole"]:checked')).map(function (c) { return c.value; });
+        const msg = [
+          "ĐĂNG KÝ TÌNH NGUYỆN VIÊN — DIEUTAMCHAY.COM",
+          "• Họ tên: " + name,
+          "• SĐT / Zalo: " + phone,
+          document.getElementById("cvArea").value.trim() ? "• Khu vực: " + document.getElementById("cvArea").value.trim() : "",
+          document.getElementById("cvActivity").value.trim() ? "• Chương trình quan tâm: " + document.getElementById("cvActivity").value.trim() : "",
+          roles.length ? "• Vai trò tham gia: " + roles.join(", ") : "",
+          document.getElementById("cvNote").value.trim() ? "• Thời gian rảnh / Ghi chú: " + document.getElementById("cvNote").value.trim() : ""
+        ].filter(Boolean).join("\n");
+        dispatchContribution(msg, true);
+      });
+    }
+
+    // Mobile nav toggle
     const menuToggle = document.getElementById("menuToggle");
     const mobileNav = document.getElementById("mobileNav");
     if (menuToggle && mobileNav) {
@@ -974,7 +1332,6 @@
         mobileNav.hidden = isOpen;
         menuToggle.setAttribute("aria-expanded", String(!isOpen));
       });
-
       mobileNav.querySelectorAll("a").forEach(function (link) {
         link.addEventListener("click", function () {
           mobileNav.hidden = true;
@@ -983,29 +1340,27 @@
       });
     }
 
-    // Sticky header shadow + scroll spy
+    // Sticky header & scroll spy
     const header = document.getElementById("siteHeader");
     const navLinks = Array.from(document.querySelectorAll(".nav__link"));
     const sections = navLinks
-      .map(function (link) {
-        const id = link.getAttribute("href");
+      .map(function (l) {
+        const id = l.getAttribute("href");
         return id && id.startsWith("#") ? document.querySelector(id) : null;
       })
       .filter(Boolean);
 
     function onScroll() {
       if (header) header.classList.toggle("is-scrolled", window.scrollY > 18);
-
-      const scrollPos = window.scrollY + 140;
+      const pos = window.scrollY + 150;
       let activeId = "";
       sections.forEach(function (sec) {
-        if (sec.offsetTop <= scrollPos) activeId = "#" + sec.id;
+        if (!sec.hidden && sec.offsetTop <= pos) activeId = "#" + sec.id;
       });
-      navLinks.forEach(function (link) {
-        link.classList.toggle("is-active", link.getAttribute("href") === activeId);
+      navLinks.forEach(function (l) {
+        l.classList.toggle("is-active", l.getAttribute("href") === activeId);
       });
     }
-
     window.addEventListener("scroll", onScroll, { passive: true });
     onScroll();
   }
@@ -1016,12 +1371,9 @@
     if (items.length === 0) return;
 
     if (!("IntersectionObserver" in window)) {
-      items.forEach(function (el) {
-        el.classList.add("is-visible");
-      });
+      items.forEach(function (el) { el.classList.add("is-visible"); });
       return;
     }
-
     if (!revealObserver) {
       revealObserver = new IntersectionObserver(
         function (entries) {
@@ -1032,29 +1384,30 @@
             }
           });
         },
-        { threshold: 0.1, rootMargin: "0px 0px -24px 0px" }
+        { threshold: 0.08, rootMargin: "0px 0px -20px 0px" }
       );
     }
-
-    items.forEach(function (el) {
-      revealObserver.observe(el);
-    });
+    items.forEach(function (el) { revealObserver.observe(el); });
   }
 
-  /* ------------------------------------------------------------------------
-     Render All & Live Google Sheets Sync
-     ------------------------------------------------------------------------ */
+  function handleDeepLinks() {
+    const params = new URLSearchParams(window.location.search);
+    const quanId = params.get("quan");
+    const hdId = params.get("hd");
+    if (quanId) openEateryDetail(quanId);
+    else if (hdId) openActivityDetail(hdId);
+  }
+
   function renderAll(nextData) {
     DATA = nextData || BASE_DATA;
-    pruneUnavailableTrayItems();
     hydrateBindings();
-    renderSignatureDishes();
-    renderMenuTabs();
-    renderMenuGrid();
-    renderCombos();
-    renderTestimonials();
-    updateTrayUI();
-    initReservationForm();
+    renderLunarStrip();
+    populateEateryFilterDropdowns();
+    renderEateries();
+    renderKitchens();
+    renderActivities();
+    renderTransparency();
+    renderCommitmentsAndStories();
     bindEvents();
     initRevealObserver();
   }
@@ -1063,54 +1416,47 @@
     if (!window.DieuTamSheets) return;
 
     const params = new URLSearchParams(window.location.search);
-    const previewSheetParam = params.get("sheet") || "";
+    const previewSheet = params.get("sheet") || "";
     const previewCsvBase = params.get("csv_base") || "";
-    const configuredId = window.DieuTamSheets.extractSheetId(
-      previewSheetParam || (BASE_DATA.googleSheets && BASE_DATA.googleSheets.sheetId) || ""
+    const sheetId = window.DieuTamSheets.extractSheetId(
+      previewSheet || (BASE_DATA.googleSheets && BASE_DATA.googleSheets.sheetId) || ""
     );
 
-    if (!configuredId && !previewCsvBase) return;
+    if (!sheetId && !previewCsvBase) return;
 
-    // 1. Instant first paint from local cache if available (non-preview mode)
-    if (configuredId && !previewSheetParam && !previewCsvBase) {
-      const cached = window.DieuTamSheets.loadCachedData(configuredId);
-      if (cached) {
-        renderAll(cached);
-      }
+    if (sheetId && !previewSheet && !previewCsvBase) {
+      const cached = window.DieuTamSheets.loadCachedData(sheetId);
+      if (cached) renderAll(cached);
     }
 
-    // 2. Live fetch in background
-    const result = await window.DieuTamSheets.fetchLiveSheetData(BASE_DATA, {
-      sheetId: configuredId,
+    const res = await window.DieuTamSheets.fetchLiveSheetData(BASE_DATA, {
+      sheetId: sheetId,
       customBaseUrl: previewCsvBase,
-      skipCache: Boolean(previewSheetParam || previewCsvBase)
+      skipCache: Boolean(previewSheet || previewCsvBase)
     });
 
-    if (result.ok && result.data) {
-      renderAll(result.data);
+    if (res.ok && res.data) {
+      renderAll(res.data);
 
-      if (previewSheetParam || previewCsvBase) {
+      if (previewSheet || previewCsvBase) {
         const bar = document.getElementById("previewSheetBar");
         const barText = document.getElementById("previewSheetBarText");
         if (bar && barText) {
-          const visibleCount = (result.stats.menuVisible || 0) + (result.stats.menuOutOfStock || 0);
           barText.textContent =
-            "Chế độ xem thử Google Sheets: Đã nạp thành công " +
-            visibleCount +
-            " món (" +
-            (result.stats.menuOutOfStock || 0) +
-            " tạm hết, " +
-            (result.stats.menuHidden || 0) +
-            " đang ẩn).";
+            "Đang xem thử dữ liệu trực tiếp từ Google Sheets: " +
+            res.stats.eateriesVisible +
+            " quán chay, " +
+            res.stats.kitchensVisible +
+            " bếp 0đ, " +
+            res.stats.activitiesVisible +
+            " hoạt động thiện nguyện.";
           bar.hidden = false;
         }
       }
-    } else if (previewSheetParam || previewCsvBase) {
-      showToast("Không tải được dữ liệu từ Google Sheets xem thử — kiểm tra quyền chia sẻ 'Bất kỳ ai có liên kết - Người xem'.");
     }
   }
 
-  // Bootstrap initial render immediately (0ms delay), then sync live Google Sheets
   renderAll(BASE_DATA);
+  handleDeepLinks();
   syncFromGoogleSheets();
 })();

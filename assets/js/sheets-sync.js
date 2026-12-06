@@ -1,13 +1,18 @@
 /**
- * Diệu Tâm Chay — Google Sheets Live CMS Connector (dieutamchay.com)
- * Reads 4 public-viewer tabs (ThongTinQuan, ThucDon, MamCo, DanhGia) via
- * Google Visualization CSV endpoint (no API key, CORS-friendly, fast updates).
+ * Diệu Tâm Chay — Google Sheets Community CMS Connector (dieutamchay.com)
+ * Reads 6 public-viewer tabs via Google Visualization CSV endpoint (&headers=1):
+ *   CaiDatChung | QuanChay | BepCom0Dong | ThienNguyen | CongKhaiMinhBach | CauChuyen
+ * Features:
+ *   - Auto-extracts @lat,lng from Google Maps links when lat/lng cells are blank
+ *   - Auto-converts Google Drive share URLs into fast direct <img> URLs
+ *   - Resilient localStorage cache + fallback defaults
  */
 (function (global) {
   "use strict";
 
-  const DEFAULT_DISH_IMAGE = "assets/images/hero-feast.jpg";
-  const CACHE_PREFIX = "dieutamchay_sheets_cache_v1_";
+  const DEFAULT_EATERY_IMAGE = "assets/images/hero-feast.jpg";
+  const DEFAULT_CHARITY_IMAGE = "assets/images/charity-bep-0-dong.jpg";
+  const CACHE_PREFIX = "dieutamchay_community_cache_v2_";
 
   function normalizeText(str) {
     return String(str || "")
@@ -19,14 +24,13 @@
   }
 
   function slugify(str) {
-    return normalizeText(str)
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "muc";
+    return (
+      normalizeText(str)
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "") || "muc"
+    );
   }
 
-  /**
-   * Accepts either a raw Google Sheet ID or a full Google Sheets URL.
-   */
   function extractSheetId(input) {
     const raw = String(input || "").trim();
     if (!raw) return "";
@@ -36,12 +40,9 @@
     return "";
   }
 
-  /**
-   * Automatically converts Google Drive share URLs into direct fast <img> URLs.
-   */
   function normalizeImageUrl(url, fallback) {
     const raw = String(url || "").trim();
-    if (!raw) return fallback || DEFAULT_DISH_IMAGE;
+    if (!raw) return fallback || DEFAULT_EATERY_IMAGE;
 
     const fileMatch = raw.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9-_]+)/);
     if (fileMatch) {
@@ -57,8 +58,47 @@
   }
 
   /**
-   * Full RFC-4180 CSV parser supporting UTF-8 BOM, quoted multiline values & escaped quotes.
+   * Parses lat/lng from explicit cells OR extracts them automatically from Google Maps URLs
+   * like https://www.google.com/maps/place/.../@10.7991,106.6803,17z or ?q=10.7991,106.6803
    */
+  function parseCoordinates(latRaw, lngRaw, mapsUrl) {
+    function toNum(v) {
+      if (v === undefined || v === null || v === "") return null;
+      const n = parseFloat(String(v).replace(",", ".").trim());
+      return Number.isFinite(n) ? n : null;
+    }
+
+    let lat = toNum(latRaw);
+    let lng = toNum(lngRaw);
+
+    if ((lat === null || lng === null) && mapsUrl) {
+      const s = String(mapsUrl);
+      const atMatch = s.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+      const qMatch = s.match(/[?&](?:q|ll)=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+      const bangMatch = s.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);
+      const m = bangMatch || atMatch || qMatch;
+      if (m) {
+        lat = parseFloat(m[1]);
+        lng = parseFloat(m[2]);
+      }
+    }
+
+    if (lat !== null && lng !== null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+      return { lat: lat, lng: lng };
+    }
+    return { lat: null, lng: null };
+  }
+
+  function normalizePhoneDigits(raw) {
+    const digits = String(raw || "").replace(/\D/g, "");
+    if (!digits) return "";
+    // Restore leading 0 if Google Sheets numeric formatting stripped it on 9-digit VN mobile numbers
+    if (digits.length === 9 && /^[35789]/.test(digits)) {
+      return "0" + digits;
+    }
+    return digits;
+  }
+
   function parseCSV(csvText) {
     const text = String(csvText || "").replace(/^\uFEFF/, "");
     const rows = [];
@@ -134,28 +174,36 @@
     return norm === "co" || norm === "true" || norm === "yes" || norm === "1" || norm === "x";
   }
 
-  function parsePrice(val) {
-    const raw = String(val || "").trim().toLowerCase();
-    if (!raw) return 0;
-    if (/^\d+(?:[.,]\d+)?k$/.test(raw)) {
-      return Math.round(parseFloat(raw.replace(",", ".")) * 1000);
-    }
-    const digits = raw.replace(/[^\d]/g, "");
-    return digits ? parseInt(digits, 10) : 0;
+  function parseIntSafe(val, fallback) {
+    const digits = String(val || "").replace(/[^\d]/g, "");
+    return digits ? parseInt(digits, 10) : fallback;
   }
 
-  function parseDishStatus(val) {
+  function parseEateryStatus(val) {
     const norm = normalizeText(val).replace(/[\s-]+/g, "_");
-    if (norm === "an" || norm === "hide" || norm === "hidden") return "hidden";
-    if (norm === "tam_het" || norm === "het" || norm === "het_mon" || norm === "out_of_stock") {
-      return "out_of_stock";
-    }
-    return "available";
+    if (norm === "an" || norm === "hide" || norm === "hidden" || norm === "cho_duyet") return "hidden";
+    if (norm === "tam_nghi" || norm === "tam_dong" || norm === "paused") return "paused";
+    return "approved";
   }
 
-  function parseVisibleStatus(val) {
+  function parseKitchenStatus(val) {
     const norm = normalizeText(val).replace(/[\s-]+/g, "_");
-    return !(norm === "an" || norm === "hide" || norm === "hidden" || norm === "khong");
+    if (norm === "an" || norm === "hide" || norm === "hidden" || norm === "cho_duyet") return "hidden";
+    if (norm === "tam_ngung" || norm === "tam_nghi" || norm === "paused") return "paused";
+    return "active";
+  }
+
+  function parseActivityStatus(val) {
+    const norm = normalizeText(val).replace(/[\s-]+/g, "_");
+    if (norm === "an" || norm === "hide" || norm === "hidden" || norm === "cho_duyet") return "hidden";
+    if (norm === "da_hoan_thanh" || norm === "hoan_thanh" || norm === "completed") return "completed";
+    if (norm === "dang_thuc_hien" || norm === "dang_dien_ra" || norm === "ongoing") return "ongoing";
+    return "upcoming";
+  }
+
+  function parseVisible(val) {
+    const norm = normalizeText(val).replace(/[\s-]+/g, "_");
+    return !(norm === "an" || norm === "hide" || norm === "hidden" || norm === "khong" || norm === "cho_duyet");
   }
 
   function deepClone(obj) {
@@ -183,7 +231,7 @@
     const timer = controller
       ? setTimeout(function () {
           controller.abort();
-        }, timeoutMs || 8500)
+        }, timeoutMs || 9000)
       : null;
 
     try {
@@ -191,9 +239,7 @@
         cache: "no-store",
         signal: controller ? controller.signal : undefined
       });
-      if (!res.ok) {
-        throw new Error("HTTP " + res.status);
-      }
+      if (!res.ok) throw new Error("HTTP " + res.status);
       const text = await res.text();
       if (/^\s*<!doctype html/i.test(text) || /^\s*<html/i.test(text)) {
         throw new Error("Google Sheet chưa bật chia sẻ 'Bất kỳ ai có đường liên kết - Người xem'");
@@ -204,213 +250,233 @@
     }
   }
 
-  /**
-   * Merges parsed CSV tables cleanly onto a clone of baseData (fallback defaults).
-   */
   function mergeSheetTables(baseData, parsed) {
     const merged = deepClone(baseData);
     const stats = {
-      infoApplied: 0,
-      menuVisible: 0,
-      menuOutOfStock: 0,
-      menuHidden: 0,
-      combosCount: 0,
-      testimonialsCount: 0,
-      warnings: []
+      settingsApplied: 0,
+      eateriesVisible: 0,
+      eateriesPaused: 0,
+      eateriesHidden: 0,
+      kitchensVisible: 0,
+      activitiesVisible: 0,
+      transparencyVisible: 0,
+      storiesVisible: 0
     };
 
-    // 1. ThongTinQuan (key/value pairs)
-    if (parsed.info && parsed.info.length > 0) {
+    // 1. CaiDatChung
+    if (parsed.settings && parsed.settings.length > 0) {
       const map = {};
-      parsed.info.forEach(function (row) {
-        const key = normalizeText(row.mathongtin || row.ma_thong_tin || row.key || "");
+      parsed.settings.forEach(function (row) {
+        const key = normalizeText(row.macai_dat || row.macaidat || row.ma_cai_dat || row.mathongtin || row.key || "");
         const val = row.giatri !== undefined ? row.giatri : row.gia_tri !== undefined ? row.gia_tri : row.value;
-        if (key && val !== undefined) {
-          map[key] = String(val).trim();
-        }
+        if (key && val !== undefined) map[key] = String(val).trim();
       });
 
-      function assignIfPresent(key, setter) {
-        if (map[key] !== undefined && map[key] !== "") {
-          setter(map[key]);
-          stats.infoApplied++;
+      function setIf(k, fn) {
+        if (map[k] !== undefined && map[k] !== "") {
+          fn(map[k]);
+          stats.settingsApplied++;
         }
       }
 
-      assignIfPresent("ten_quan", function (v) { merged.brand.name = v; });
-      assignIfPresent("khau_hieu", function (v) { merged.brand.tagline = v; });
-      assignIfPresent("slogan_ngan", function (v) { merged.brand.shortSlogan = v; });
-      assignIfPresent("dong_phu_hero", function (v) { merged.brand.heroEyebrow = v; });
-      assignIfPresent("tieu_de_hero", function (v) { merged.brand.heroTitle = v; });
-      assignIfPresent("mo_ta_hero", function (v) { merged.brand.heroSubtitle = v; });
-      assignIfPresent("anh_hero", function (v) {
-        merged.brand.heroImage = normalizeImageUrl(v, merged.brand.heroImage);
-      });
-      assignIfPresent("anh_khong_gian", function (v) {
-        merged.story.spaceImage = normalizeImageUrl(v, merged.story.spaceImage);
-      });
-      assignIfPresent("chu_thich_khong_gian", function (v) { merged.story.spaceCaption = v; });
+      setIf("ten_cong", function (v) { merged.brand.name = v; });
+      setIf("khau_hieu", function (v) { merged.brand.tagline = v; });
+      setIf("slogan_ngan", function (v) { merged.brand.shortSlogan = v; });
+      setIf("dong_phu_hero", function (v) { merged.brand.heroEyebrow = v; });
+      setIf("tieu_de_hero", function (v) { merged.brand.heroTitle = v; });
+      setIf("mo_ta_hero", function (v) { merged.brand.heroSubtitle = v; });
+      setIf("anh_hero", function (v) { merged.brand.heroImage = normalizeImageUrl(v, merged.brand.heroImage); });
+      setIf("tong_suat_com_da_trao", function (v) { merged.brand.baseMealsShared = parseIntSafe(v, merged.brand.baseMealsShared); });
 
-      assignIfPresent("sdt_hien_thi", function (v) { merged.contact.phoneDisplay = v; });
-      assignIfPresent("sdt_goi", function (v) { merged.contact.phoneRaw = v.replace(/\D/g, ""); });
-      assignIfPresent("so_zalo", function (v) { merged.contact.zaloNumber = v.replace(/\D/g, ""); });
-      assignIfPresent("email", function (v) { merged.contact.email = v; });
-      assignIfPresent("dia_chi", function (v) { merged.contact.addressLine = v; });
-      assignIfPresent("ghi_chu_dia_chi", function (v) { merged.contact.addressNote = v; });
-      assignIfPresent("link_google_maps", function (v) { merged.contact.googleMapsUrl = v; });
-      assignIfPresent("link_nhung_ban_do", function (v) {
-        // Support pasting full <iframe src="..."> snippet by extracting src automatically
-        const iframeSrc = v.match(/src=["']([^"']+)["']/i);
-        merged.contact.googleMapsEmbedUrl = iframeSrc ? iframeSrc[1] : v;
-      });
-
-      if (map.gio_mo_cua_thuong || map.gio_mo_cua_ram_mung1) {
-        const hours = [];
-        hours.push({
-          days: "Thứ 2 – Chủ Nhật",
-          time: map.gio_mo_cua_thuong || (merged.contact.hours[0] && merged.contact.hours[0].time) || "07:00 – 21:00"
-        });
-        if (map.gio_mo_cua_ram_mung1) {
-          hours.push({
-            days: "Ngày Rằm & Mùng 1 Âm lịch",
-            time: map.gio_mo_cua_ram_mung1
-          });
-        }
-        merged.contact.hours = hours;
-        stats.infoApplied++;
-      }
-
-      assignIfPresent("thong_bao_ram_mung1", function (v) { merged.contact.ramMung1Note = v; });
+      setIf("ten_dieu_phoi", function (v) { merged.contact.coordinatorName = v; });
+      setIf("sdt_hien_thi", function (v) { merged.contact.phoneDisplay = v; });
+      setIf("sdt_goi", function (v) { merged.contact.phoneRaw = normalizePhoneDigits(v); });
+      setIf("so_zalo", function (v) { merged.contact.zaloNumber = normalizePhoneDigits(v); });
+      setIf("email", function (v) { merged.contact.email = v; });
+      setIf("link_nhom_facebook", function (v) { merged.contact.facebookGroupUrl = v; });
+      setIf("link_form_gui_quan", function (v) { merged.contact.formSubmitEateryUrl = v; });
+      setIf("link_form_thien_nguyen", function (v) { merged.contact.formSubmitCharityUrl = v; });
+      setIf("link_form_tinh_nguyen_vien", function (v) { merged.contact.formVolunteerUrl = v; });
 
       if (map.thong_bao_dau_trang !== undefined) {
         merged.announcementText = map.thong_bao_dau_trang;
-        stats.infoApplied++;
+        stats.settingsApplied++;
       }
 
       if (map.hien_thi_du_lieu_mau !== undefined && map.hien_thi_du_lieu_mau !== "") {
         merged.isSampleData = parseBool(map.hien_thi_du_lieu_mau);
-        stats.infoApplied++;
-      } else if (stats.infoApplied > 0) {
-        // Auto-hide sample bar once live sheet info is loaded unless explicitly enabled
+        stats.settingsApplied++;
+      } else if (stats.settingsApplied > 0) {
         merged.isSampleData = false;
       }
     }
 
-    // 2. ThucDon (Menu items + dynamic categories)
-    if (parsed.menu && parsed.menu.length > 0) {
-      const catLabelById = {};
-      const orderedCats = [];
-      const menuItems = [];
-
-      // Preserve well-known IDs for existing category labels
-      const knownCatIds = {
-        "khai vi & goi": "khaivi",
-        "mon nuoc": "monnuoc",
-        "com & mon kho": "comkho",
-        "lau chay": "lau",
-        "tra & trang mieng": "trache"
-      };
-
-      parsed.menu.forEach(function (row, index) {
-        const name = row.ten_mon || row.tenmon || "";
+    // 2. QuanChay
+    if (parsed.eateries && parsed.eateries.length > 0) {
+      const list = [];
+      parsed.eateries.forEach(function (row, idx) {
+        const name = row.ten_quan || row.tenquan || "";
         if (!name) return;
 
-        const status = parseDishStatus(row.trang_thai || row.trangthai || "CON_MON");
+        const status = parseEateryStatus(row.trang_thai || row.trangthai || "DA_DUYET");
         if (status === "hidden") {
-          stats.menuHidden++;
+          stats.eateriesHidden++;
           return;
         }
-        if (status === "out_of_stock") {
-          stats.menuOutOfStock++;
-        } else {
-          stats.menuVisible++;
-        }
+        if (status === "paused") stats.eateriesPaused++;
+        else stats.eateriesVisible++;
 
-        const catLabel = row.danh_muc || row.danhmuc || "Món chay khác";
-        const catKey = normalizeText(catLabel);
-        const catId = knownCatIds[catKey] || slugify(catLabel);
-        if (!catLabelById[catId]) {
-          catLabelById[catId] = catLabel;
-          orderedCats.push({ id: catId, label: catLabel });
-        }
+        const mapsUrl = row.link_maps || row.linkmaps || "";
+        const coords = parseCoordinates(row.lat, row.lng, mapsUrl);
 
-        const tags = [];
-        if (parseBool(row.ban_chay || row.banchay)) tags.push("bestseller");
-        if (parseBool(row.khong_ngu_tan || row.khongngutan)) tags.push("khongngutan");
-        if (parseBool(row.cay_nhe || row.caynhe)) tags.push("cay");
-        if (parseBool(row.mon_moi || row.monmoi)) tags.push("moi");
-
-        menuItems.push({
-          id: (row.ma_mon || row.mamon || "").trim() || slugify(name) + "-" + (index + 1),
-          category: catId,
+        list.push({
+          id: (row.ma_quan || row.maquan || "").trim() || slugify(name) + "-" + (idx + 1),
           name: name,
-          price: parsePrice(row.gia),
-          unit: row.don_vi || row.donvi || "Phần",
-          desc: row.mo_ta || row.mota || "",
-          image: normalizeImageUrl(row.hinh_anh || row.hinhanh, DEFAULT_DISH_IMAGE),
-          tags: tags,
-          featured: parseBool(row.noi_bat || row.noibat),
+          type: row.loai_hinh || row.loaihinh || "Cơm chay bình dân",
+          province: row.tinh_thanh || row.tinhthanh || "TP. Hồ Chí Minh",
+          district: row.quan_huyen || row.quanhuyen || "",
+          address: row.dia_chi || row.diachi || "",
+          lat: coords.lat,
+          lng: coords.lng,
+          mapsUrl: mapsUrl || (coords.lat !== null ? "https://maps.google.com/?q=" + coords.lat + "," + coords.lng : "https://maps.google.com/?q=" + encodeURIComponent(name + " " + (row.dia_chi || ""))),
+          phone: row.sdt || "",
+          hours: row.gio_mo_cua || row.giomocua || "Liên hệ quán",
+          priceRange: row.muc_gia || row.mucgia || "Bình dân",
+          signatureDishes: row.mon_dac_sac || row.mondacsac || "",
+          khongNguTan: parseBool(row.khong_ngu_tan || row.khongngutan),
+          phatComTuThien: parseBool(row.phat_com_tu_thien || row.phatcomtuthien),
+          image: normalizeImageUrl(row.hinh_anh || row.hinhanh, DEFAULT_EATERY_IMAGE),
+          note: row.ghi_chu || row.ghichu || "",
+          contributor: row.nguoi_gioi_thieu || row.nguoigioithieu || "Cộng đồng chia sẻ",
           status: status
         });
       });
 
-      if (menuItems.length > 0) {
-        merged.menuItems = menuItems;
-        merged.menuCategories = [{ id: "all", label: "Tất cả món" }].concat(orderedCats);
-      } else {
-        stats.warnings.push("Tab ThucDon không có món nào ở trạng thái hiển thị.");
-      }
+      if (list.length > 0) merged.eateries = list;
     }
 
-    // 3. MamCo (Combos)
-    if (parsed.combos && parsed.combos.length > 0) {
-      const combos = [];
-      parsed.combos.forEach(function (row, idx) {
-        const name = row.ten_mam || row.tenmam || "";
-        if (!name || !parseVisibleStatus(row.trang_thai || row.trangthai || "HIEN")) return;
+    // 3. BepCom0Dong
+    if (parsed.kitchens && parsed.kitchens.length > 0) {
+      const list = [];
+      parsed.kitchens.forEach(function (row, idx) {
+        const name = row.ten_bep || row.tenbep || "";
+        if (!name) return;
 
-        const rawItems = row.danh_sach_mon || row.danhsachmon || "";
-        const items = rawItems
-          .split(/\r?\n|\||;/)
-          .map(function (s) {
-            return s.replace(/^[-•*]\s*/, "").trim();
-          })
-          .filter(Boolean);
+        const status = parseKitchenStatus(row.trang_thai || row.trangthai || "DANG_HOAT_DONG");
+        if (status === "hidden") return;
 
-        combos.push({
-          id: (row.ma_mam || row.mamam || "").trim() || "combo-" + (idx + 1),
-          badge: row.nhan_noi_bat || row.nhannoibat || "Đặt trước",
+        const mapsUrl = row.link_maps || row.linkmaps || "";
+        const coords = parseCoordinates(row.lat, row.lng, mapsUrl);
+
+        list.push({
+          id: (row.ma_bep || row.mabep || "").trim() || "bep-" + (idx + 1),
           name: name,
-          serving: row.so_nguoi || row.songuoi || "",
-          price: parsePrice(row.gia),
-          items: items
+          province: row.tinh_thanh || row.tinhthanh || "TP. Hồ Chí Minh",
+          district: row.quan_huyen || row.quanhuyen || "",
+          location: row.dia_diem || row.diadiem || "",
+          lat: coords.lat,
+          lng: coords.lng,
+          schedule: row.lich_phat || row.lichphat || "",
+          time: row.khung_gio || row.khunggio || "",
+          portions: row.so_suat || row.sosuat || "",
+          organizer: row.don_vi || row.donvi || "Nhóm thiện nguyện",
+          contact: row.lien_he || row.lienhe || "",
+          mapsUrl: mapsUrl || (coords.lat !== null ? "https://maps.google.com/?q=" + coords.lat + "," + coords.lng : "https://maps.google.com/?q=" + encodeURIComponent(row.dia_diem || name)),
+          note: row.ghi_chu || row.ghichu || "",
+          status: status
         });
       });
 
-      if (combos.length > 0) {
-        merged.combos = combos;
-        stats.combosCount = combos.length;
+      if (list.length > 0) {
+        merged.charityKitchens = list;
+        stats.kitchensVisible = list.length;
       }
     }
 
-    // 4. DanhGia (Testimonials)
-    if (parsed.testimonials && parsed.testimonials.length > 0) {
-      const reviews = [];
-      parsed.testimonials.forEach(function (row) {
-        const quote = row.noi_dung || row.noidung || "";
-        if (!quote || !parseVisibleStatus(row.trang_thai || row.trangthai || "HIEN")) return;
-        const stars = Math.min(5, Math.max(1, parseInt(row.so_sao || row.sosao || "5", 10) || 5));
-        reviews.push({
-          quote: quote,
-          author: row.ten_khach || row.tenkhach || "Thực khách Diệu Tâm",
-          role: row.vai_tro || row.vaitro || "Thực khách",
-          rating: stars
+    // 4. ThienNguyen
+    if (parsed.activities && parsed.activities.length > 0) {
+      const list = [];
+      parsed.activities.forEach(function (row, idx) {
+        const title = row.tieu_de || row.tieude || "";
+        if (!title) return;
+
+        const status = parseActivityStatus(row.trang_thai || row.trangthai || "SAP_DIEN_RA");
+        if (status === "hidden") return;
+
+        list.push({
+          id: (row.ma_hd || row.mahd || "").trim() || "hd-" + (idx + 1),
+          title: title,
+          category: row.nhom || row.nhom_hoat_dong || "Hoạt động thiện nguyện",
+          date: row.ngay_dien_ra || row.ngaydienra || "",
+          location: row.dia_diem || row.diadiem || "",
+          summary: row.tom_tat || row.tomtat || "",
+          content: row.noi_dung || row.noidung || row.tom_tat || "",
+          goal: row.muc_tieu || row.muctieu || "",
+          result: row.ket_qua || row.ketqua || "",
+          needVolunteers: parseBool(row.can_tnv || row.cantnv),
+          registerUrl: row.link_dang_ky || row.linkdangky || "",
+          transparencyUrl: row.link_sao_ke || row.linksaoke || "",
+          image: normalizeImageUrl(row.hinh_anh || row.hinhanh, DEFAULT_CHARITY_IMAGE),
+          status: status
         });
       });
 
-      if (reviews.length > 0) {
-        merged.testimonials = reviews;
-        stats.testimonialsCount = reviews.length;
+      if (list.length > 0) {
+        merged.charityActivities = list;
+        stats.activitiesVisible = list.length;
+      }
+    }
+
+    // 5. CongKhaiMinhBach (if fetched tab has 0 visible rows, empty array hides the section cleanly)
+    if (parsed.transparency !== undefined) {
+      const list = [];
+      parsed.transparency.forEach(function (row) {
+        const desc = row.noi_dung || row.noidung || "";
+        if (!desc || !parseVisible(row.trang_thai || row.trangthai || "HIEN")) return;
+        const loaiNorm = normalizeText(row.loai || "");
+        const typeLabel =
+          loaiNorm === "tiep_nhan" || loaiNorm.includes("tiep nhan")
+            ? "Tiếp nhận hiện vật"
+            : loaiNorm === "thuc_hien" || loaiNorm.includes("thuc hien") || loaiNorm.includes("bao cao")
+            ? "Báo cáo thực hiện"
+            : row.loai || "Cập nhật minh bạch";
+
+        list.push({
+          date: row.ngay || "",
+          campaign: row.dot_hoat_dong || row.dothoatdong || "",
+          type: typeLabel,
+          description: desc,
+          value: row.so_luong_gia_tri || row.soluonggiatri || "",
+          proofUrl: row.chung_tu_link || row.chungtulink || "",
+          status: "visible"
+        });
+      });
+
+      merged.transparencyLogs = list;
+      stats.transparencyVisible = list.length;
+    }
+
+    // 6. CauChuyen
+    if (parsed.stories && parsed.stories.length > 0) {
+      const list = [];
+      parsed.stories.forEach(function (row) {
+        const title = row.tieu_de || row.tieude || "";
+        const summary = row.tom_tat || row.tomtat || row.noi_dung || "";
+        if (!title && !summary) return;
+        if (!parseVisible(row.trang_thai || row.trangthai || "HIEN")) return;
+        list.push({
+          title: title || "Chia sẻ từ cộng đồng",
+          author: row.tac_gia || row.tacgia || "Thành viên cộng đồng",
+          role: row.vai_tro || row.vaitro || "Người chia sẻ",
+          date: row.ngay_dang || row.ngaydang || "",
+          summary: summary,
+          status: "visible"
+        });
+      });
+
+      if (list.length > 0) {
+        merged.stories = list;
+        stats.storiesVisible = list.length;
       }
     }
 
@@ -432,25 +498,20 @@
   function saveCachedData(sheetId, data) {
     if (!sheetId) return;
     try {
-      localStorage.setItem(
-        CACHE_PREFIX + sheetId,
-        JSON.stringify({ savedAt: Date.now(), data: data })
-      );
+      localStorage.setItem(CACHE_PREFIX + sheetId, JSON.stringify({ savedAt: Date.now(), data: data }));
     } catch (e) {}
   }
 
-  /**
-   * Fetches all 4 tabs from Google Sheets (or a local CSV directory for testing)
-   * and returns merged data + diagnostic report.
-   */
   async function fetchLiveSheetData(baseData, options) {
     const opts = options || {};
     const cfg = (baseData && baseData.googleSheets) || {};
     const tabs = cfg.tabs || {
-      info: "ThongTinQuan",
-      menu: "ThucDon",
-      combos: "MamCo",
-      testimonials: "DanhGia"
+      settings: "CaiDatChung",
+      eateries: "QuanChay",
+      kitchens: "BepCom0Dong",
+      activities: "ThienNguyen",
+      transparency: "CongKhaiMinhBach",
+      stories: "CauChuyen"
     };
     const sheetId = extractSheetId(opts.sheetId || cfg.sheetId || "");
     const customBaseUrl = opts.customBaseUrl || "";
@@ -459,8 +520,8 @@
       return { ok: false, reason: "NO_SHEET_CONFIGURED", data: baseData, tabsReport: {} };
     }
 
-    const timeoutMs = opts.timeoutMs || cfg.timeoutMs || 8500;
-    const keys = ["info", "menu", "combos", "testimonials"];
+    const timeoutMs = opts.timeoutMs || cfg.timeoutMs || 9000;
+    const keys = ["settings", "eateries", "kitchens", "activities", "transparency", "stories"];
 
     const results = await Promise.allSettled(
       keys.map(function (k) {
@@ -518,6 +579,7 @@
   global.DieuTamSheets = {
     extractSheetId: extractSheetId,
     normalizeImageUrl: normalizeImageUrl,
+    parseCoordinates: parseCoordinates,
     parseCSV: parseCSV,
     rowsToObjects: rowsToObjects,
     mergeSheetTables: mergeSheetTables,
