@@ -171,7 +171,7 @@
     return (
       "https://docs.google.com/spreadsheets/d/" +
       encodeURIComponent(sheetId) +
-      "/gviz/tq?tqx=out:csv&sheet=" +
+      "/gviz/tq?tqx=out:csv&headers=1&sheet=" +
       encodeURIComponent(tabName) +
       "&_ts=" +
       bust
