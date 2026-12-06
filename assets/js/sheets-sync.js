@@ -297,6 +297,10 @@
       setIf("link_form_gui_quan", function (v) { merged.contact.formSubmitEateryUrl = v; });
       setIf("link_form_thien_nguyen", function (v) { merged.contact.formSubmitCharityUrl = v; });
       setIf("link_form_tinh_nguyen_vien", function (v) { merged.contact.formVolunteerUrl = v; });
+      setIf("google_oauth_client_id", function (v) {
+        if (!merged.googleSheets) merged.googleSheets = {};
+        merged.googleSheets.googleOAuthClientId = v;
+      });
 
       if (map.thong_bao_dau_trang !== undefined) {
         merged.announcementText = map.thong_bao_dau_trang;
@@ -576,6 +580,123 @@
     };
   }
 
+  async function sha256Hex(str) {
+    const clean = String(str || "").trim().toLowerCase();
+    if (!clean || !global.crypto || !global.crypto.subtle) return "";
+    const buf = new TextEncoder().encode(clean);
+    const hashBuf = await global.crypto.subtle.digest("SHA-256", buf);
+    return Array.from(new Uint8Array(hashBuf))
+      .map(function (b) { return b.toString(16).padStart(2, "0"); })
+      .join("");
+  }
+
+  function parseAdminRole(val) {
+    const norm = normalizeText(val).replace(/[\s-]+/g, "_");
+    return norm === "super_admin" || norm === "admin" || norm === "chu_trang" ? "SUPER_ADMIN" : "KIEM_DUYET";
+  }
+
+  function parseAdminStatus(val) {
+    const norm = normalizeText(val).replace(/[\s-]+/g, "_");
+    if (norm === "khoa" || norm === "locked" || norm === "an" || norm === "disabled" || norm === "khong") {
+      return "locked";
+    }
+    return "active";
+  }
+
+  /**
+   * Fetches OAuth Client ID (from CaiDatChung) and Admin whitelist (from PhanQuyenAdmin).
+   */
+  async function fetchAdminConfig(baseData, options) {
+    const opts = options || {};
+    const cfg = (baseData && baseData.googleSheets) || {};
+    const tabs = cfg.tabs || {};
+    const sheetId = extractSheetId(opts.sheetId || cfg.sheetId || "");
+    const customBaseUrl = opts.customBaseUrl || "";
+    const timeoutMs = opts.timeoutMs || cfg.timeoutMs || 9000;
+
+    if (!sheetId && !customBaseUrl) {
+      return { ok: false, error: "Chưa cấu hình Sheet ID trong data/site-data.js", sheetId: "", oauthClientId: "", admins: [] };
+    }
+
+    const settingsTab = tabs.settings || "CaiDatChung";
+    const adminsTab = tabs.admins || "PhanQuyenAdmin";
+
+    const results = await Promise.allSettled([
+      fetchTextWithTimeout(buildCsvUrl(sheetId, settingsTab, customBaseUrl), timeoutMs),
+      fetchTextWithTimeout(buildCsvUrl(sheetId, adminsTab, customBaseUrl), timeoutMs)
+    ]);
+
+    let oauthClientId = String(cfg.googleOAuthClientId || "").trim();
+    const settingsRows = [];
+    if (results[0].status === "fulfilled") {
+      const parsedSettings = rowsToObjects(parseCSV(results[0].value));
+      parsedSettings.forEach(function (row, idx) {
+        const key = normalizeText(row.macaidat || row.ma_cai_dat || row.mathongtin || row.key || "");
+        const val = row.giatri !== undefined ? row.giatri : row.gia_tri !== undefined ? row.gia_tri : "";
+        settingsRows.push({ rowNumber: idx + 2, key: key, value: String(val).trim() });
+        if (key === "google_oauth_client_id" && String(val).trim()) {
+          oauthClientId = String(val).trim();
+        }
+      });
+    }
+
+    if (results[1].status !== "fulfilled") {
+      return {
+        ok: false,
+        error: "Không đọc được tab " + adminsTab + ": " + (results[1].reason ? results[1].reason.message : "Lỗi mạng"),
+        sheetId: sheetId,
+        oauthClientId: oauthClientId,
+        admins: [],
+        settingsRows: settingsRows
+      };
+    }
+
+    const adminRowsRaw = rowsToObjects(parseCSV(results[1].value));
+    const admins = [];
+    adminRowsRaw.forEach(function (row, idx) {
+      const emailRaw = String(row.email || "").trim().toLowerCase();
+      if (!emailRaw) return;
+      admins.push({
+        rowNumber: idx + 2,
+        emailRaw: emailRaw,
+        isHashed: /^[a-f0-9]{64}$/.test(emailRaw),
+        name: row.ho_ten || row.hoten || "Quản trị viên",
+        role: parseAdminRole(row.vai_tro || row.vaitro || "KIEM_DUYET"),
+        status: parseAdminStatus(row.trang_thai || row.trangthai || "HOAT_DONG"),
+        note: row.ghi_chu || row.ghichu || ""
+      });
+    });
+
+    return {
+      ok: true,
+      sheetId: sheetId,
+      oauthClientId: oauthClientId,
+      admins: admins,
+      settingsRows: settingsRows
+    };
+  }
+
+  /**
+   * Matches verified Google email against PhanQuyenAdmin rows (plain email OR SHA-256 hex).
+   */
+  async function verifyAdminAccess(email, admins) {
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    if (!cleanEmail) return { allowed: false, reason: "NO_EMAIL", admin: null };
+    const hashed = await sha256Hex(cleanEmail);
+
+    const matched = (admins || []).find(function (a) {
+      return a.emailRaw === cleanEmail || (hashed && a.emailRaw === hashed);
+    });
+
+    if (!matched) {
+      return { allowed: false, reason: "NOT_IN_LIST", admin: null };
+    }
+    if (matched.status !== "active") {
+      return { allowed: false, reason: "LOCKED", admin: matched };
+    }
+    return { allowed: true, reason: "OK", admin: matched };
+  }
+
   global.DieuTamSheets = {
     extractSheetId: extractSheetId,
     normalizeImageUrl: normalizeImageUrl,
@@ -584,6 +705,9 @@
     rowsToObjects: rowsToObjects,
     mergeSheetTables: mergeSheetTables,
     loadCachedData: loadCachedData,
-    fetchLiveSheetData: fetchLiveSheetData
+    fetchLiveSheetData: fetchLiveSheetData,
+    sha256Hex: sha256Hex,
+    fetchAdminConfig: fetchAdminConfig,
+    verifyAdminAccess: verifyAdminAccess
   };
 })(window);

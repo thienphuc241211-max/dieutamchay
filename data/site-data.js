@@ -14,13 +14,16 @@
 window.DIEU_TAM_DATA = {
   googleSheets: {
     sheetId: "1buNlmQp899kxtYEocQwemvrBCmKsbQBXm86ec86-wfU",
+    // Tùy chọn dự phòng: ưu tiên lấy tự động từ dòng google_oauth_client_id trong tab CaiDatChung trên Google Sheets
+    googleOAuthClientId: "",
     tabs: {
       settings: "CaiDatChung",
       eateries: "QuanChay",
       kitchens: "BepCom0Dong",
       activities: "ThienNguyen",
       transparency: "CongKhaiMinhBach",
-      stories: "CauChuyen"
+      stories: "CauChuyen",
+      admins: "PhanQuyenAdmin"
     },
     timeoutMs: 9000
   },

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex, nofollow" />
-  <title>Quản Trị Cộng Đồng (Google Sheets) — Diệu Tâm Chay</title>
+  <title>Cổng Quản Trị Nội Bộ — Diệu Tâm Chay</title>
   <link rel="icon" type="image/svg+xml" href="assets/images/favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,64 +14,254 @@
   />
   <link rel="stylesheet" href="assets/css/styles.css" />
   <style>
-    .admin-page { padding-block: clamp(2.4rem, 5vw, 3.8rem) 4.5rem; }
-    .admin-hero {
-      display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
-      gap: 1.25rem; margin-bottom: 2rem; padding-bottom: 1.4rem; border-bottom: 1px solid var(--border-subtle);
+    .auth-gate {
+      min-height: calc(100vh - 80px);
+      display: grid;
+      place-items: center;
+      padding: 2rem 1rem 3.5rem;
     }
-    .admin-hero__title { margin: 0; font-family: var(--font-display); font-size: clamp(1.7rem, 3vw, 2.3rem); color: var(--brand-primary); }
-    .admin-hero__sub { margin: 0.5rem 0 0; color: var(--ink-secondary); max-width: 62ch; }
-    .admin-hero__btns { display: flex; flex-wrap: wrap; gap: 0.6rem; }
-    .admin-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 1.4rem; align-items: start; }
-    .panel {
-      background: var(--bg-card); border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-lg); padding: clamp(1.3rem, 3vw, 1.8rem); box-shadow: var(--shadow-sm);
+    .auth-card {
+      width: min(100%, 580px);
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: clamp(1.6rem, 4vw, 2.4rem);
+      box-shadow: var(--shadow-md);
     }
-    .panel + .panel { margin-top: 1.2rem; }
-    .panel__title { margin: 0 0 0.4rem; font-family: var(--font-display); font-size: 1.22rem; color: var(--brand-primary); }
-    .panel__desc { margin: 0 0 1.15rem; font-size: 0.9rem; color: var(--ink-secondary); }
-    .current-config {
-      padding: 0.85rem 1rem; border-radius: 12px; background: var(--bg-tinted);
-      font-size: 0.86rem; color: var(--ink-secondary); margin-bottom: 1rem; word-break: break-word;
+    .auth-card__head {
+      text-align: center;
+      margin-bottom: 1.45rem;
     }
-    .tester-form { display: flex; flex-direction: column; gap: 0.85rem; }
-    .tester-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+    .auth-card__title {
+      margin: 0.45rem 0 0.45rem;
+      font-family: var(--font-display);
+      font-size: clamp(1.5rem, 3vw, 1.95rem);
+      color: var(--brand-primary);
+    }
+    .auth-card__sub {
+      margin: 0;
+      font-size: 0.91rem;
+      color: var(--ink-secondary);
+    }
+    .google-btn {
+      width: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.7rem;
+      padding: 0.9rem 1.4rem;
+      border-radius: var(--radius-pill);
+      border: 1.5px solid var(--border-strong);
+      background: #fff;
+      color: var(--ink-primary);
+      font-weight: 600;
+      font-size: 0.96rem;
+      box-shadow: var(--shadow-sm);
+      transition: all var(--transition);
+    }
+    .google-btn:hover {
+      border-color: var(--brand-primary);
+      transform: translateY(-1px);
+      box-shadow: var(--shadow-md);
+    }
+    .auth-security-note {
+      margin: 1.15rem 0 0;
+      padding: 0.85rem 1rem;
+      border-radius: 12px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.82rem;
+      color: var(--ink-secondary);
+      line-height: 1.55;
+    }
+    .setup-steps {
+      margin: 0.9rem 0 1.1rem;
+      padding-left: 1.2rem;
+      font-size: 0.86rem;
+      color: var(--ink-secondary);
+      display: grid;
+      gap: 0.55rem;
+    }
+    .origin-copy-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-top: 0.4rem;
+    }
     .status-box {
-      margin-top: 1rem; padding: 1rem 1.1rem; border-radius: var(--radius-md);
-      border: 1px solid var(--border-strong); background: var(--bg-canvas); font-size: 0.87rem;
+      margin-top: 1rem;
+      padding: 0.9rem 1rem;
+      border-radius: 12px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-canvas);
+      font-size: 0.86rem;
+      line-height: 1.55;
     }
     .status-box.is-ok { border-color: rgba(35, 110, 66, 0.35); background: rgba(35, 110, 66, 0.06); }
-    .status-box.is-err { border-color: rgba(186, 66, 48, 0.35); background: rgba(186, 66, 48, 0.06); }
-    .tab-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem; margin: 0.85rem 0; }
-    .tab-check {
-      padding: 0.55rem 0.75rem; border-radius: 10px; background: var(--bg-card);
-      border: 1px solid var(--border-subtle); font-size: 0.82rem;
+    .status-box.is-err { border-color: rgba(186, 66, 48, 0.38); background: rgba(186, 66, 48, 0.07); color: #7e2213; }
+    .header-user {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
     }
-    .tab-check strong { display: block; color: var(--ink-primary); }
-    .tab-check--ok strong::before { content: "✓ "; color: #1f6b3e; }
-    .tab-check--err strong::before { content: "✕ "; color: #a12f1d; }
-    .cheat-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-    .cheat-table th, .cheat-table td {
-      text-align: left; padding: 0.65rem 0.45rem; border-bottom: 1px solid var(--border-subtle); vertical-align: top;
+    .header-user__avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 1.5px solid var(--brand-accent);
+      object-fit: cover;
     }
-    .cheat-table th { color: var(--brand-primary); font-weight: 600; width: 34%; }
+    .header-user__info {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.2;
+      font-size: 0.8rem;
+    }
+    .role-badge {
+      display: inline-block;
+      padding: 0.16rem 0.55rem;
+      border-radius: var(--radius-pill);
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+    .role-badge--super { background: #1d3329; color: #e3b883; }
+    .role-badge--mod { background: rgba(181, 119, 62, 0.16); color: #7e4b1d; }
+    .workspace {
+      padding-block: 2rem 4rem;
+    }
+    .ws-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-bottom: 1.4rem;
+    }
+    .ws-top__title {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: clamp(1.55rem, 2.8vw, 2.05rem);
+      color: var(--brand-primary);
+    }
+    .ws-top__note {
+      margin: 0.35rem 0 0;
+      font-size: 0.86rem;
+      color: var(--ink-muted);
+    }
+    .ws-top__actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.55rem;
+    }
+    .ws-stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0.9rem;
+      margin-bottom: 1.5rem;
+    }
+    .ws-stat {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 1rem 1.15rem;
+      box-shadow: var(--shadow-sm);
+    }
+    .ws-stat strong {
+      display: block;
+      font-family: var(--font-display);
+      font-size: 1.6rem;
+      color: var(--brand-primary);
+      line-height: 1.15;
+    }
+    .ws-stat span {
+      font-size: 0.81rem;
+      color: var(--ink-muted);
+    }
+    .ws-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-bottom: 1.35rem;
+      padding-bottom: 0.9rem;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .ws-panel {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: clamp(1.15rem, 2.5vw, 1.6rem);
+      box-shadow: var(--shadow-sm);
+    }
+    .ws-panel + .ws-panel { margin-top: 1.25rem; }
+    .ws-panel__head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+    .ws-panel__head h2 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 1.2rem;
+      color: var(--brand-primary);
+    }
+    .status-select {
+      padding: 0.36rem 0.65rem;
+      border-radius: 10px;
+      border: 1.5px solid var(--border-strong);
+      font-size: 0.82rem;
+      font-weight: 700;
+      background: var(--bg-canvas);
+    }
+    .status-select--DA_DUYET, .status-select--DANG_HOAT_DONG, .status-select--DANG_THUC_HIEN {
+      background: #e6f4ea; color: #137333; border-color: #a8dab5;
+    }
+    .status-select--CHO_DUYET, .status-select--SAP_DIEN_RA {
+      background: #e8f0fe; color: #1967d2; border-color: #aecbfa;
+    }
+    .status-select--TAM_NGHI, .status-select--TAM_NGUNG {
+      background: #fef3c7; color: #92400e; border-color: #fcd34d;
+    }
+    .status-select--AN {
+      background: #ecebe8; color: #5f6368; border-color: #d0cec9;
+    }
+    .inline-edit {
+      display: flex;
+      gap: 0.45rem;
+      align-items: center;
+    }
+    .inline-edit input {
+      flex: 1;
+      min-width: 170px;
+      padding: 0.4rem 0.65rem;
+      border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-canvas);
+      font-size: 0.85rem;
+    }
     .badge-inline {
-      display: inline-block; padding: 0.12rem 0.46rem; border-radius: 6px; background: var(--bg-tinted);
-      border: 1px solid var(--border-strong); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.76rem; font-weight: 600; color: var(--brand-primary);
+      display: inline-block;
+      padding: 0.14rem 0.48rem;
+      border-radius: 6px;
+      background: var(--bg-tinted);
+      border: 1px solid var(--border-strong);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.76rem;
+      font-weight: 600;
     }
-    .step-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.9rem; }
-    .step-item {
-      display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 0.8rem; align-items: start;
-      padding: 0.9rem 0.95rem; border-radius: var(--radius-md); background: var(--bg-canvas); border: 1px solid var(--border-subtle);
+    .form-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.85rem;
     }
-    .step-num {
-      width: 32px; height: 32px; border-radius: 50%; background: var(--brand-primary); color: #fff;
-      font-weight: 700; font-size: 0.88rem; display: grid; place-items: center;
+    @media (max-width: 900px) {
+      .ws-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .form-grid-3 { grid-template-columns: 1fr; }
+      .header-user__info { display: none; }
     }
-    .step-item h3 { margin: 0 0 0.2rem; font-size: 0.95rem; }
-    .step-item p { margin: 0; font-size: 0.85rem; color: var(--ink-secondary); }
-    @media (max-width: 960px) { .admin-grid, .tab-checks { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -89,273 +279,325 @@
         </span>
         <span class="brand__text">
           <span class="brand__name">Diệu Tâm Chay</span>
-          <span class="brand__tagline">Cổng Quản Trị Cộng Đồng</span>
+          <span class="brand__tagline">Cổng Quản Trị Nội Bộ</span>
         </span>
       </a>
+
       <div class="header__actions">
-        <a href="index.html" class="btn btn--outline btn--sm">← Về trang chủ</a>
+        <div class="header-user" id="headerUserWrap" hidden>
+          <img id="adminAvatar" class="header-user__avatar" alt="" hidden />
+          <div class="header-user__info">
+            <strong id="adminUserName"></strong>
+            <span id="adminUserEmail" style="color:var(--ink-muted)"></span>
+          </div>
+          <span id="adminRoleBadge" class="role-badge"></span>
+          <button type="button" class="btn btn--outline btn--sm" id="adminSignOutBtn">Đăng xuất</button>
+        </div>
+        <a href="index.html" class="btn btn--outline btn--sm">← Trang chủ</a>
       </div>
     </div>
   </header>
 
-  <main class="admin-page">
-    <div class="container">
-      <div class="admin-hero">
-        <div>
-          <p class="eyebrow">Dành cho Ban Điều Phối dieutamchay.com</p>
-          <h1 class="admin-hero__title">Quản trị Quán Chay &amp; Thiện Nguyện bằng Google Sheets</h1>
-          <p class="admin-hero__sub">
-            Mọi quán chay mới, lịch bếp cơm 0 đồng, chiến dịch thiện nguyện và bảng công khai minh bạch đều quản lý trên 1 file Google Sheets duy nhất (6 tab dữ liệu) — sửa xong là website cập nhật sau vài giây.
-          </p>
+  <!-- LOCKED AUTH GATE (Visible by default until Google OAuth + PhanQuyenAdmin verified) -->
+  <section class="auth-gate" id="authGate">
+    <div class="auth-card">
+      <div class="auth-card__head">
+        <p class="eyebrow">Chỉ dành cho Quản trị viên được cấp quyền</p>
+        <h1 class="auth-card__title">Đăng nhập bằng tài khoản Google</h1>
+        <p class="auth-card__sub">
+          Danh sách tài khoản được phép truy cập được cấu hình trực tiếp trong tab <code>PhanQuyenAdmin</code> trên Google Sheets của Diệu Tâm Chay.
+        </p>
+      </div>
+
+      <!-- Google Sign-In Action (shown when google_oauth_client_id is set) -->
+      <div id="googleSignInWrap" hidden>
+        <button type="button" class="google-btn" id="googleSignInBtn">
+          <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
+            <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+            <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+            <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+            <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+          </svg>
+          <span>Đăng nhập bằng tài khoản Google</span>
+        </button>
+
+        <div class="auth-security-note">
+          <strong>Bảo mật 2 lớp:</strong> Ngoài kiểm tra danh sách email trong tab <code>PhanQuyenAdmin</code>, mọi thao tác duyệt/ghi dữ liệu đều dùng trực tiếp OAuth Token của bạn để Google Server kiểm tra quyền <strong>Người chỉnh sửa (Editor)</strong> thật trên file Google Sheets.
         </div>
-        <div class="admin-hero__btns">
-          <a href="#" id="openLiveSheetBtn" target="_blank" rel="noopener noreferrer" class="btn btn--primary" hidden>
-            Mở Google Sheets đang gắn ↗
-          </a>
-          <a href="assets/downloads/DieuTamChay_QuanTri_CongDong_Mau.xlsx" download class="btn btn--accent">
-            Tải file mẫu 7 tab (.xlsx)
+      </div>
+
+      <!-- One-time Setup Guide (auto-shown only when google_oauth_client_id is still empty in CaiDatChung) -->
+      <div id="oauthSetupCard" hidden>
+        <div class="status-box">
+          <strong>Hoàn tất 1 bước cuối: Dán Google OAuth Client ID vào tab <code>CaiDatChung</code></strong>
+          <ol class="setup-steps">
+            <li>Mở <a href="https://console.cloud.google.com/apis/library/sheets.googleapis.com" target="_blank" rel="noopener noreferrer" class="text-action">Google Cloud Console</a> (tài khoản <code>thienphuc241211@gmail.com</code>) → tạo Project mới (vd: <code>DieuTamChay</code>) và bật <strong>Google Sheets API</strong>.</li>
+            <li>Vào <strong>OAuth consent screen / Audience</strong> → chọn <strong>External</strong> → thêm <code>thienphuc241211@gmail.com</code> vào mục <strong>Test users</strong>.</li>
+            <li>Vào <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer" class="text-action">Credentials → Create OAuth Client ID (Web application)</a> → mục <strong>Authorized JavaScript origins</strong> thêm:
+              <div class="origin-copy-row">
+                <button type="button" class="btn btn--outline btn--sm" data-copy-text="https://dieutamchay.com">Copy https://dieutamchay.com</button>
+                <button type="button" class="btn btn--outline btn--sm" data-copy-text="https://www.dieutamchay.com">Copy https://www.dieutamchay.com</button>
+              </div>
+            </li>
+            <li>Sao chép <strong>Client ID</strong> dán vào dòng <code>google_oauth_client_id</code> trong <a href="#" id="setupSheetSettingsLink" target="_blank" rel="noopener noreferrer" class="text-action">tab CaiDatChung trên Google Sheets ↗</a> rồi tải lại trang này!</li>
+          </ol>
+
+          <div class="field" style="margin-top:0.85rem">
+            <label for="tempClientIdInput">Hoặc dán thử Client ID ngay tại đây để test trước khi lưu vào Sheet:</label>
+            <div class="inline-edit">
+              <input type="text" id="tempClientIdInput" placeholder="1234567890-xxxx.apps.googleusercontent.com" />
+              <button type="button" class="btn btn--primary btn--sm" id="applyTempClientBtn">Áp dụng</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="authStatusBox" class="status-box" hidden></div>
+    </div>
+  </section>
+
+  <!-- AUTHENTICATED ADMIN WORKSPACE (Strictly hidden until Google OAuth + PhanQuyenAdmin PASS) -->
+  <main class="workspace" id="adminWorkspace" hidden>
+    <div class="container">
+      <div class="ws-top">
+        <div>
+          <p class="eyebrow">Quản trị trực tiếp Google Sheets API v4</p>
+          <h1 class="ws-top__title">Bảng Điều Khiển Diệu Tâm Chay</h1>
+          <p class="ws-top__note" id="workspaceSyncNote">Đang tải dữ liệu...</p>
+        </div>
+        <div class="ws-top__actions">
+          <button type="button" class="btn btn--outline btn--sm" id="refreshDataBtn">↻ Tải lại dữ liệu</button>
+          <a href="#" id="openLiveSheetBtn" target="_blank" rel="noopener noreferrer" class="btn btn--primary btn--sm">
+            Mở Google Sheets gốc ↗
           </a>
         </div>
       </div>
 
-      <div class="admin-grid">
-        <div>
-          <section class="panel">
-            <h2 class="panel__title">Kiểm tra đồng bộ 6 tab Google Sheets</h2>
-            <p class="panel__desc">
-              Bấm <strong>Kiểm tra kết nối 6 tab</strong> để xác minh dữ liệu trực tiếp từ <span class="badge-inline">CaiDatChung</span>, <span class="badge-inline">QuanChay</span>, <span class="badge-inline">BepCom0Dong</span>, <span class="badge-inline">ThienNguyen</span>, <span class="badge-inline">CongKhaiMinhBach</span> và <span class="badge-inline">CauChuyen</span>.
-            </p>
+      <div class="ws-stats">
+        <div class="ws-stat"><strong id="statEateriesApproved">0</strong><span>Quán chay đã duyệt</span></div>
+        <div class="ws-stat"><strong id="statEateriesPending">0</strong><span>Quán đang chờ duyệt</span></div>
+        <div class="ws-stat"><strong id="statKitchensActive">0</strong><span>Điểm bếp 0đ đang mở</span></div>
+        <div class="ws-stat"><strong id="statActivitiesTotal">0</strong><span>Hoạt động thiện nguyện</span></div>
+      </div>
 
-            <div class="current-config" id="currentConfigBox"></div>
+      <div class="ws-tabs" role="tablist">
+        <button type="button" role="tab" class="menu-tab is-active" data-admin-tab="eateries" aria-selected="true">🍜 Quán chay</button>
+        <button type="button" role="tab" class="menu-tab" data-admin-tab="kitchens" aria-selected="false">🍚 Bếp cơm 0đ</button>
+        <button type="button" role="tab" class="menu-tab" data-admin-tab="activities" aria-selected="false">🤝 Thiện nguyện</button>
+        <button type="button" role="tab" class="menu-tab" data-admin-tab="settings" data-super-only aria-selected="false">⚙️ Cài đặt &amp; Thông báo</button>
+        <button type="button" role="tab" class="menu-tab" data-admin-tab="admins" data-super-only aria-selected="false">🔐 Phân quyền Admin</button>
+      </div>
 
-            <form class="tester-form" id="sheetTesterForm">
-              <div class="field">
-                <label for="sheetUrlInput">Đường link Google Sheets hoặc Sheet ID</label>
-                <input type="text" id="sheetUrlInput" placeholder="https://docs.google.com/spreadsheets/d/.../edit" autocomplete="off" />
-              </div>
-
-              <div class="tester-actions">
-                <button type="submit" class="btn btn--primary" id="testSheetBtn">Kiểm tra kết nối 6 tab</button>
-                <a href="#" class="btn btn--accent" id="previewSiteBtn" target="_blank" rel="noopener noreferrer" hidden>
-                  Xem thử website với Sheet này ↗
-                </a>
-                <button type="button" class="btn btn--outline" id="clearCacheBtn">Xóa bộ nhớ đệm trình duyệt</button>
-              </div>
-            </form>
-
-            <div class="status-box" id="statusBox" hidden></div>
-          </section>
-
-          <section class="panel">
-            <h2 class="panel__title">Quy ước trạng thái kiểm duyệt hằng ngày</h2>
-            <table class="cheat-table">
-              <tbody>
-                <tr>
-                  <th>Tab <span class="badge-inline">QuanChay</span></th>
-                  <td>
-                    <span class="badge-inline">DA_DUYET</span>: Hiện công khai &amp; ghim trên bản đồ.<br />
-                    <span class="badge-inline">TAM_NGHI</span>: Hiện thẻ kèm nhãn <em>Tạm nghỉ</em>.<br />
-                    <span class="badge-inline">AN</span> / <span class="badge-inline">CHO_DUYET</span>: Ẩn khỏi trang chủ.
-                  </td>
-                </tr>
-                <tr>
-                  <th>Tọa độ bản đồ Leaflet</th>
-                  <td>
-                    Nhập <span class="badge-inline">lat</span>, <span class="badge-inline">lng</span> HOẶC chỉ cần dán link Google Maps (dạng có <code>@10.7991,106.6803</code>) vào cột <span class="badge-inline">link_maps</span> — web tự bóc tọa độ để ghim bản đồ!
-                  </td>
-                </tr>
-                <tr>
-                  <th>Tab <span class="badge-inline">BepCom0Dong</span></th>
-                  <td>
-                    <span class="badge-inline">DANG_HOAT_DONG</span> (hiện bình thường) · <span class="badge-inline">TAM_NGUNG</span> · <span class="badge-inline">AN</span>.
-                  </td>
-                </tr>
-                <tr>
-                  <th>Tab <span class="badge-inline">ThienNguyen</span></th>
-                  <td>
-                    <span class="badge-inline">SAP_DIEN_RA</span> · <span class="badge-inline">DANG_THUC_HIEN</span> · <span class="badge-inline">DA_HOAN_THANH</span> (nhật ký) · <span class="badge-inline">AN</span>.
-                  </td>
-                </tr>
-                <tr>
-                  <th>Tab <span class="badge-inline">CongKhaiMinhBach</span></th>
-                  <td>
-                    Chọn <span class="badge-inline">HIEN</span> hoặc <span class="badge-inline">AN</span>. Nếu không muốn hiện mục Minh bạch trên trang chủ, chỉ cần đặt tất cả dòng về <span class="badge-inline">AN</span> (mục sẽ tự ẩn).
-                  </td>
-                </tr>
-                <tr>
-                  <th>Ảnh từ Google Drive</th>
-                  <td>
-                    Chia sẻ ảnh chế độ <strong>Bất kỳ ai có liên kết → Người xem</strong> rồi dán thẳng link vào cột <span class="badge-inline">hinh_anh</span>.
-                  </td>
-                </tr>
-              </tbody>
+      <!-- TAB 1: EATERIES -->
+      <div id="tabPanel-eateries">
+        <section class="ws-panel">
+          <div class="ws-panel__head">
+            <h2>Danh sách Quán Chay (Đổi trạng thái 1 chạm)</h2>
+            <select id="adminEateryStatusFilter" class="filter-select">
+              <option value="all">Tất cả trạng thái</option>
+              <option value="CHO_DUYET">CHO_DUYET (Cần duyệt)</option>
+              <option value="DA_DUYET">DA_DUYET (Đang hiện)</option>
+              <option value="TAM_NGHI">TAM_NGHI</option>
+              <option value="AN">AN (Đang ẩn)</option>
+            </select>
+          </div>
+          <div class="table-scroll">
+            <table class="transparency-table">
+              <thead>
+                <tr><th>Tên quán</th><th>Địa chỉ / Khu vực</th><th>Giờ mở cửa</th><th>Người gửi</th><th>Trạng thái (lưu ngay)</th></tr>
+              </thead>
+              <tbody id="adminEateriesBody"></tbody>
             </table>
-          </section>
-        </div>
+          </div>
+        </section>
 
-        <div>
-          <section class="panel">
-            <h2 class="panel__title">Quy trình tiếp nhận &amp; kiểm duyệt cộng đồng</h2>
-            <p class="panel__desc">Bảo vệ tuyệt đối uy tín cộng đồng, chống spam và tin lừa đảo thiện nguyện.</p>
-            <ol class="step-list">
-              <li class="step-item">
-                <span class="step-num">1</span>
-                <div>
-                  <h3>Người dân gửi đề xuất</h3>
-                  <p>Người dùng điền Form nhanh trên web (tự tạo tin gửi Zalo Ban điều phối) hoặc điền qua Google Form nếu bạn gắn link vào tab <code>CaiDatChung</code>.</p>
-                </div>
-              </li>
-              <li class="step-item">
-                <span class="step-num">2</span>
-                <div>
-                  <h3>Ban điều phối xác minh nhanh</h3>
-                  <p>Kiểm tra địa chỉ thực tế trên Google Maps / gọi xác nhận giờ mở cửa hoặc đơn vị tổ chức thiện nguyện trước khi công khai.</p>
-                </div>
-              </li>
-              <li class="step-item">
-                <span class="step-num">3</span>
-                <div>
-                  <h3>Thêm dòng &amp; chọn <code>DA_DUYET</code></h3>
-                  <p>Nhập 1 dòng vào tab <code>QuanChay</code>, <code>BepCom0Dong</code> hoặc <code>ThienNguyen</code> trên app Google Sheets (điện thoại hoặc máy tính).</p>
-                </div>
-              </li>
-              <li class="step-item">
-                <span class="step-num">4</span>
-                <div>
-                  <h3>Website tự đồng bộ sau vài giây</h3>
-                  <p>Mọi người dân truy cập <strong>dieutamchay.com</strong> sẽ thấy ngay quán chay mới trên cả danh sách lẫn bản đồ tương tác!</p>
-                </div>
-              </li>
-            </ol>
-          </section>
-        </div>
+        <section class="ws-panel">
+          <div class="ws-panel__head"><h2>+ Thêm Quán Chay Mới Trực Tiếp Vào Google Sheets</h2></div>
+          <form id="addEateryForm" class="res-form">
+            <div class="form-grid-3">
+              <div class="field"><label for="aeName">Tên quán *</label><input type="text" id="aeName" required placeholder="Cơm Chay Cô Năm" /></div>
+              <div class="field">
+                <label for="aeType">Loại hình</label>
+                <select id="aeType">
+                  <option value="Cơm chay bình dân">Cơm chay bình dân</option>
+                  <option value="Quán chay 0đ / Tùy tâm">Quán chay 0đ / Tùy tâm</option>
+                  <option value="Bún / Phở chay">Bún / Phở chay</option>
+                  <option value="Nhà hàng chay">Nhà hàng chay</option>
+                  <option value="Thực phẩm chay">Thực phẩm chay</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="aePrice">Mức giá</label>
+                <select id="aePrice">
+                  <option value="0đ / Tùy tâm">0đ / Tùy tâm</option>
+                  <option value="Dưới 35k" selected>Dưới 35k</option>
+                  <option value="35k – 80k">35k – 80k</option>
+                  <option value="Trên 80k">Trên 80k</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-grid-3">
+              <div class="field"><label for="aeProvince">Tỉnh / Thành phố</label><input type="text" id="aeProvince" value="TP. Hồ Chí Minh" /></div>
+              <div class="field"><label for="aeDistrict">Quận / Huyện</label><input type="text" id="aeDistrict" placeholder="Quận Bình Thạnh" /></div>
+              <div class="field"><label for="aePhone">Điện thoại</label><input type="text" id="aePhone" placeholder="09xx xxx xxx" /></div>
+            </div>
+            <div class="res-form__row">
+              <div class="field"><label for="aeAddress">Địa chỉ chi tiết *</label><input type="text" id="aeAddress" required placeholder="Số nhà, tên đường..." /></div>
+              <div class="field"><label for="aeMaps">Link Google Maps (tự bóc tọa độ bản đồ)</label><input type="url" id="aeMaps" placeholder="https://www.google.com/maps/place/.../@10.79,106.68,17z" /></div>
+            </div>
+            <div class="form-grid-3">
+              <div class="field"><label for="aeHours">Giờ mở cửa</label><input type="text" id="aeHours" placeholder="07:00 – 20:30 (Mỗi ngày)" /></div>
+              <div class="field"><label for="aeDishes">Món nổi bật</label><input type="text" id="aeDishes" placeholder="Cơm phần 25k, bún Huế chay..." /></div>
+              <div class="field"><label for="aeImage">Link ảnh (Google Drive hoặc assets/images/...)</label><input type="text" id="aeImage" placeholder="assets/images/dish-com-la-sen.jpg" /></div>
+            </div>
+            <div class="res-form__row">
+              <div class="field"><label for="aeNote">Ghi chú cộng đồng</label><input type="text" id="aeNote" placeholder="Quán sạch sẽ, cô chủ thân thiện..." /></div>
+              <div class="field">
+                <label for="aeStatus">Trạng thái khi lưu</label>
+                <select id="aeStatus">
+                  <option value="DA_DUYET">DA_DUYET (Hiện ngay)</option>
+                  <option value="CHO_DUYET">CHO_DUYET (Lưu nháp chờ duyệt)</option>
+                </select>
+              </div>
+            </div>
+            <div class="checkbox-pills">
+              <label class="check-pill"><input type="checkbox" id="aePure" checked /><span>🌿 Không ngũ tân</span></label>
+              <label class="check-pill"><input type="checkbox" id="aeCharity" /><span>❤️ Có phát cơm từ thiện / 0đ</span></label>
+            </div>
+            <div><button type="submit" class="btn btn--primary">+ Ghi quán mới lên Google Sheets</button></div>
+          </form>
+        </section>
+      </div>
+
+      <!-- TAB 2: FREE KITCHENS -->
+      <div id="tabPanel-kitchens" hidden>
+        <section class="ws-panel">
+          <div class="ws-panel__head"><h2>Quản lý Lịch Bếp Cơm Chay 0 Đồng</h2></div>
+          <div class="table-scroll">
+            <table class="transparency-table">
+              <thead><tr><th>Tên bếp / Đơn vị</th><th>Địa điểm</th><th>Lịch phát &amp; Giờ</th><th>Trạng thái</th></tr></thead>
+              <tbody id="adminKitchensBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="ws-panel">
+          <div class="ws-panel__head"><h2>+ Thêm Điểm Phát Cơm Chay 0 Đồng Mới</h2></div>
+          <form id="addKitchenForm" class="res-form">
+            <div class="res-form__row">
+              <div class="field"><label for="akName">Tên bếp / điểm phát *</label><input type="text" id="akName" required placeholder="Bếp Cơm 0 Đồng — Cổng BV..." /></div>
+              <div class="field"><label for="akOrganizer">Đơn vị tổ chức</label><input type="text" id="akOrganizer" placeholder="Nhóm thiện nguyện..." /></div>
+            </div>
+            <div class="form-grid-3">
+              <div class="field"><label for="akProvince">Tỉnh / Thành</label><input type="text" id="akProvince" value="TP. Hồ Chí Minh" /></div>
+              <div class="field"><label for="akDistrict">Quận / Huyện</label><input type="text" id="akDistrict" placeholder="Quận 5" /></div>
+              <div class="field"><label for="akContact">Liên hệ</label><input type="text" id="akContact" placeholder="09xx xxx xxx" /></div>
+            </div>
+            <div class="res-form__row">
+              <div class="field"><label for="akLocation">Địa điểm phát cơm *</label><input type="text" id="akLocation" required placeholder="Trước cổng bệnh viện..." /></div>
+              <div class="field"><label for="akMaps">Link Google Maps</label><input type="url" id="akMaps" placeholder="https://maps.google.com/?q=10.75,106.66" /></div>
+            </div>
+            <div class="form-grid-3">
+              <div class="field"><label for="akSchedule">Lịch phát</label><input type="text" id="akSchedule" placeholder="Thứ 2, 4, 6 & Rằm, Mùng 1" /></div>
+              <div class="field"><label for="akTime">Khung giờ</label><input type="text" id="akTime" placeholder="10:45 – 12:00" /></div>
+              <div class="field"><label for="akPortions">Số suất dự kiến</label><input type="text" id="akPortions" placeholder="300 suất cơm nóng" /></div>
+            </div>
+            <div class="field"><label for="akNote">Ghi chú</label><input type="text" id="akNote" placeholder="Ưu tiên bệnh nhân và thân nhân nuôi bệnh..." /></div>
+            <div><button type="submit" class="btn btn--primary">+ Ghi điểm bếp 0đ lên Google Sheets</button></div>
+          </form>
+        </section>
+      </div>
+
+      <!-- TAB 3: CHARITY ACTIVITIES -->
+      <div id="tabPanel-activities" hidden>
+        <section class="ws-panel">
+          <div class="ws-panel__head"><h2>Quản lý Hoạt Động Thiện Nguyện &amp; Cập Nhật Tiến Độ</h2></div>
+          <div class="table-scroll">
+            <table class="transparency-table">
+              <thead><tr><th>Chương trình</th><th>Tiến độ / Kết quả (sửa trực tiếp)</th><th>Trạng thái</th></tr></thead>
+              <tbody id="adminActivitiesBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <!-- TAB 4: GENERAL SETTINGS (SUPER_ADMIN ONLY) -->
+      <div id="tabPanel-settings" hidden>
+        <section class="ws-panel">
+          <div class="ws-panel__head"><h2>Cài Đặt Chung &amp; Dải Thông Báo Đầu Trang (CaiDatChung)</h2></div>
+          <form id="adminSettingsForm" class="res-form">
+            <div class="field">
+              <label for="cfgAnnouncement">Thông báo khẩn / Ngày Rằm đầu trang (xóa trắng để ẩn)</label>
+              <input type="text" id="cfgAnnouncement" placeholder="Ví dụ: Rằm tháng 11 này phát 500 suất cơm chay tại BV Ung Bướu lúc 10:45..." />
+            </div>
+            <div class="form-grid-3">
+              <div class="field">
+                <label for="cfgSampleFlag">Hiển thị dải chữ "Dữ liệu mẫu"</label>
+                <select id="cfgSampleFlag">
+                  <option value="KHONG">KHONG (Tắt — đã dùng dữ liệu thật)</option>
+                  <option value="CO">CO (Đang hiển thị dữ liệu mẫu)</option>
+                </select>
+              </div>
+              <div class="field"><label for="cfgPhoneDisplay">SĐT hiển thị</label><input type="text" id="cfgPhoneDisplay" /></div>
+              <div class="field"><label for="cfgZalo">Số Zalo điều phối</label><input type="text" id="cfgZalo" /></div>
+            </div>
+            <div class="form-grid-3">
+              <div class="field"><label for="cfgMealsTotal">Tổng suất cơm/quà đã lan tỏa</label><input type="number" id="cfgMealsTotal" /></div>
+              <div class="field"><label for="cfgFormEatery">Link Google Form giới thiệu quán (tùy chọn)</label><input type="url" id="cfgFormEatery" /></div>
+              <div class="field"><label for="cfgFormCharity">Link Google Form tin thiện nguyện (tùy chọn)</label><input type="url" id="cfgFormCharity" /></div>
+            </div>
+            <div class="field"><label for="cfgFormVolunteer">Link Google Form đăng ký TNV (tùy chọn)</label><input type="url" id="cfgFormVolunteer" /></div>
+            <div><button type="submit" class="btn btn--primary">Lưu Cài Đặt Lên Google Sheets</button></div>
+          </form>
+        </section>
+      </div>
+
+      <!-- TAB 5: ADMIN RBAC (SUPER_ADMIN ONLY) -->
+      <div id="tabPanel-admins" hidden>
+        <section class="ws-panel">
+          <div class="ws-panel__head"><h2>Danh sách Tài Khoản Google Quản Trị (PhanQuyenAdmin)</h2></div>
+          <p style="margin:0 0 1rem;font-size:0.86rem;color:var(--ink-secondary)">
+            Lưu ý bảo mật 2 lớp: Ngoài việc thêm email tại đây, hãy bấm nút <strong>Chia sẻ (Share)</strong> trên Google Sheets và cấp quyền <strong>Người chỉnh sửa (Editor)</strong> cho email đó để Google cho phép ghi dữ liệu.
+          </p>
+          <div class="table-scroll">
+            <table class="transparency-table">
+              <thead><tr><th>Tài khoản Google</th><th>Họ tên</th><th>Vai trò</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+              <tbody id="adminUsersBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="ws-panel">
+          <div class="ws-panel__head"><h2>+ Thêm Quản Trị Viên Google Mới</h2></div>
+          <form id="addAdminForm" class="res-form">
+            <div class="form-grid-3">
+              <div class="field"><label for="naEmail">Địa chỉ Gmail *</label><input type="email" id="naEmail" required placeholder="quanly@gmail.com" /></div>
+              <div class="field"><label for="naName">Họ tên hiển thị</label><input type="text" id="naName" placeholder="Chị Minh Thư" /></div>
+              <div class="field">
+                <label for="naRole">Vai trò</label>
+                <select id="naRole">
+                  <option value="KIEM_DUYET">KIEM_DUYET (Duyệt quán, bếp 0đ, thiện nguyện)</option>
+                  <option value="SUPER_ADMIN">SUPER_ADMIN (Toàn quyền + Phân quyền)</option>
+                </select>
+              </div>
+            </div>
+            <div class="field"><label for="naNote">Ghi chú</label><input type="text" id="naNote" placeholder="Phụ trách duyệt quán khu vực Bình Thạnh..." /></div>
+            <div class="checkbox-pills">
+              <label class="check-pill"><input type="checkbox" id="naHash" /><span>🔒 Mã hóa SHA-256 trước khi lưu (ẩn địa chỉ email khỏi sheet công khai)</span></label>
+            </div>
+            <div><button type="submit" class="btn btn--primary">+ Thêm vào tab PhanQuyenAdmin</button></div>
+          </form>
+        </section>
       </div>
     </div>
   </main>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
+  <!-- Google Identity Services (OAuth 2.0) -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="data/site-data.js"></script>
   <script src="assets/js/sheets-sync.js"></script>
-  <script>
-    (function () {
-      "use strict";
-      const DATA = window.DIEU_TAM_DATA;
-      const Sheets = window.DieuTamSheets;
-      const input = document.getElementById("sheetUrlInput");
-      const form = document.getElementById("sheetTesterForm");
-      const statusBox = document.getElementById("statusBox");
-      const previewBtn = document.getElementById("previewSiteBtn");
-      const currentConfigBox = document.getElementById("currentConfigBox");
-      const openLiveSheetBtn = document.getElementById("openLiveSheetBtn");
-      const clearCacheBtn = document.getElementById("clearCacheBtn");
-      const testBtn = document.getElementById("testSheetBtn");
-
-      let toastTimer = null;
-      function showToast(msg) {
-        const el = document.getElementById("toast");
-        if (!el) return;
-        el.textContent = msg;
-        el.hidden = false;
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(function () { el.hidden = true; }, 3200);
-      }
-
-      function escapeHtml(s) {
-        return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-      }
-
-      const configuredId = Sheets.extractSheetId((DATA && DATA.googleSheets && DATA.googleSheets.sheetId) || "");
-      if (configuredId) {
-        currentConfigBox.innerHTML =
-          "<strong>Đang gắn Google Sheet ID:</strong> <code>" + escapeHtml(configuredId) + "</code> trong <code>data/site-data.js</code>.";
-        input.value = configuredId;
-        openLiveSheetBtn.href = "https://docs.google.com/spreadsheets/d/" + encodeURIComponent(configuredId) + "/edit";
-        openLiveSheetBtn.hidden = false;
-      } else {
-        currentConfigBox.innerHTML = "<strong>Chưa gắn Sheet ID</strong> — đang hiển thị dữ liệu mẫu trong <code>data/site-data.js</code>.";
-      }
-
-      clearCacheBtn.addEventListener("click", function () {
-        let removed = 0;
-        try {
-          Object.keys(localStorage).forEach(function (k) {
-            if (k.startsWith("dieutamchay_")) { localStorage.removeItem(k); removed++; }
-          });
-        } catch (e) {}
-        showToast(removed > 0 ? "Đã xóa bộ nhớ đệm (" + removed + " mục)." : "Bộ nhớ đệm đang sạch.");
-      });
-
-      async function runCheck(rawInput, customBaseUrl) {
-        const sheetId = Sheets.extractSheetId(rawInput);
-        if (!sheetId && !customBaseUrl) {
-          statusBox.className = "status-box is-err";
-          statusBox.innerHTML = "<strong>Đường link hoặc Sheet ID chưa hợp lệ.</strong>";
-          statusBox.hidden = false;
-          previewBtn.hidden = true;
-          return;
-        }
-
-        testBtn.disabled = true;
-        testBtn.textContent = "Đang kiểm tra 6 tab...";
-        statusBox.className = "status-box";
-        statusBox.textContent = "Đang kết nối và đọc dữ liệu từ 6 tab Google Sheets...";
-        statusBox.hidden = false;
-
-        const res = await Sheets.fetchLiveSheetData(DATA, {
-          sheetId: sheetId,
-          customBaseUrl: customBaseUrl || "",
-          skipCache: true
-        });
-
-        testBtn.disabled = false;
-        testBtn.textContent = "Kiểm tra kết nối 6 tab";
-
-        const keys = ["settings", "eateries", "kitchens", "activities", "transparency", "stories"];
-        const checksHtml = keys
-          .map(function (k) {
-            const it = res.tabsReport && res.tabsReport[k];
-            if (!it) return "";
-            if (it.ok) {
-              return '<div class="tab-check tab-check--ok"><strong>' + escapeHtml(it.tabName) + "</strong>Đọc được " + it.rowCount + " dòng</div>";
-            }
-            return '<div class="tab-check tab-check--err"><strong>' + escapeHtml(it.tabName) + "</strong>" + escapeHtml(it.error || "Lỗi tải tab") + "</div>";
-          })
-          .join("");
-
-        if (!res.ok) {
-          statusBox.className = "status-box is-err";
-          statusBox.innerHTML =
-            "<strong>Chưa kết nối được Google Sheet.</strong> Hãy kiểm tra quyền <em>Bất kỳ ai có đường liên kết → Người xem</em>." +
-            '<div class="tab-checks">' + checksHtml + "</div>";
-          previewBtn.hidden = true;
-          return;
-        }
-
-        const st = res.stats;
-        previewBtn.href = customBaseUrl
-          ? "index.html?csv_base=" + encodeURIComponent(customBaseUrl)
-          : "index.html?sheet=" + encodeURIComponent(sheetId);
-        previewBtn.hidden = false;
-
-        statusBox.className = "status-box is-ok";
-        statusBox.innerHTML =
-          "<strong>Kết nối đồng bộ 6 tab thành công!</strong>" +
-          '<div class="tab-checks">' + checksHtml + "</div>" +
-          "<p style='margin:0.35rem 0 0'>" +
-          "• Quán chay: <strong>" + st.eateriesVisible + "</strong> đang hoạt động, <strong>" + st.eateriesPaused + "</strong> tạm nghỉ, <strong>" + st.eateriesHidden + "</strong> đang ẩn.<br/>" +
-          "• Bếp cơm 0đ: <strong>" + st.kitchensVisible + "</strong> điểm · Hoạt động thiện nguyện: <strong>" + st.activitiesVisible + "</strong> · Ghi nhận minh bạch: <strong>" + st.transparencyVisible + "</strong> · Chia sẻ cộng đồng: <strong>" + st.storiesVisible + "</strong>." +
-          "</p>";
-      }
-
-      form.addEventListener("submit", function (e) {
-        e.preventDefault();
-        runCheck(input.value, "");
-      });
-
-      const params = new URLSearchParams(window.location.search);
-      if (params.get("csv_base")) runCheck("", params.get("csv_base"));
-    })();
-  </script>
+  <script src="assets/js/admin.js"></script>
 </body>
 </html>
