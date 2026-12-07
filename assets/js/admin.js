@@ -236,7 +236,16 @@
     state.tokenClient = window.google.accounts.oauth2.initTokenClient({
       client_id: clientId,
       scope: OAUTH_SCOPE,
-      callback: handleOAuthResponse
+      callback: handleOAuthResponse,
+      error_callback: function (err) {
+        const msg =
+          err && err.type === "popup_closed"
+            ? "Bạn đã đóng cửa sổ đăng nhập Google."
+            : err && err.type === "popup_failed_to_open"
+            ? "Trình duyệt đang chặn cửa sổ bật lên (Popup) — hãy cho phép popup cho dieutamchay.com rồi thử lại."
+            : "Không thể hoàn tất đăng nhập Google. Vui lòng thử lại.";
+        setAuthMessage("err", msg);
+      }
     });
     return true;
   }
