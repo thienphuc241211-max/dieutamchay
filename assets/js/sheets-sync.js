@@ -201,6 +201,37 @@
     return "upcoming";
   }
 
+  function extractYouTubeThumb(url) {
+    const raw = String(url || "").trim();
+    if (!raw) return "";
+    const m = raw.match(/(?:youtube\.com\/(?:watch\?[^#]*v=|shorts\/|embed\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+    return m ? "https://i.ytimg.com/vi/" + m[1] + "/hqdefault.jpg" : "";
+  }
+
+  function detectPlatformFromUrl(url) {
+    const u = String(url || "").toLowerCase();
+    if (!u) return "Website khác";
+    if (u.includes("facebook.com") || u.includes("fb.com") || u.includes("fb.watch")) return "Facebook";
+    if (u.includes("tiktok.com")) return "TikTok";
+    if (u.includes("youtube.com") || u.includes("youtu.be")) return "YouTube";
+    if (u.includes("zalo.me") || u.includes("zalo.vn")) return "Zalo";
+    if (/(vnexpress|tuoitre|thanhnien|dantri|vietnamnet|laodong|nld\.com|tienphong|plo\.vn|vtv\.vn|vov\.vn)/.test(u)) return "Báo chí";
+    return "Website khác";
+  }
+
+  function parseMenuStatus(val) {
+    const norm = normalizeText(val).replace(/[\s-]+/g, "_");
+    if (norm === "an_menu" || norm === "hide_menu") return "hide_menu";
+    if (norm === "an_ca_khoi" || norm === "an" || norm === "khong" || norm === "hide" || norm === "hidden") return "hide_all";
+    return "visible";
+  }
+
+  function parseMenuType(val) {
+    const norm = normalizeText(val).replace(/[\s-]+/g, "_").toUpperCase();
+    if (norm === "CHUYEN_MUC_DONG" || norm === "LINK_NGOAI" || norm === "NUT_CTA" || norm === "CHUYEN_MUC_CO_SAN") return norm;
+    return "CHUYEN_MUC_DONG";
+  }
+
   function parseVisible(val) {
     const norm = normalizeText(val).replace(/[\s-]+/g, "_");
     return !(norm === "an" || norm === "hide" || norm === "hidden" || norm === "khong" || norm === "cho_duyet");
@@ -484,6 +515,73 @@
       }
     }
 
+    // 7. MenuHeader (Dynamic Header Navigation & Zero-Code Section Definitions)
+    if (parsed.menus && parsed.menus.length > 0) {
+      const list = [];
+      parsed.menus.forEach(function (row, idx) {
+        const label = row.ten_hien_thi || row.tenhienthi || "";
+        const keyRaw = row.ma_menu || row.mamenu || "";
+        if (!label && !keyRaw) return;
+        const key = slugify(keyRaw || label).replace(/-/g, "_");
+        const type = parseMenuType(row.loai_menu || row.loaimenu || "CHUYEN_MUC_DONG");
+        const rawHref = String(row.duong_dan || row.duongdan || "").trim();
+        const href =
+          rawHref ||
+          (type === "CHUYEN_MUC_DONG" ? "#sec-" + key : "#trang-chu");
+        const orderNum = parseInt(row.thu_tu || row.thutu || String(idx + 1), 10);
+
+        list.push({
+          order: Number.isFinite(orderNum) ? orderNum : idx + 1,
+          key: key,
+          label: label || key,
+          type: type,
+          href: href,
+          desc: row.mo_ta_ngan || row.motangan || "",
+          safetyNote: row.luu_y_an_toan || row.luuyantoan || "",
+          status: parseMenuStatus(row.trang_thai || row.trangthai || "HIEN")
+        });
+      });
+
+      list.sort(function (a, b) { return a.order - b.order; });
+      if (list.length > 0) {
+        merged.headerMenus = list;
+        stats.menusCount = list.length;
+      }
+    }
+
+    // 8. NoiDungDong (Universal Items for All Dynamic Sections)
+    if (parsed.dynamicContent !== undefined) {
+      const list = [];
+      parsed.dynamicContent.forEach(function (row, idx) {
+        const title = row.tieu_de || row.tieude || "";
+        const menuKey = slugify(row.thuoc_menu || row.thuocmenu || "").replace(/-/g, "_");
+        if (!title || !menuKey) return;
+        if (!parseVisible(row.trang_thai || row.trangthai || "HIEN")) return;
+
+        const url = String(row.url || "").trim();
+        const explicitImg = String(row.hinh_anh || row.hinhanh || "").trim();
+        const image = explicitImg ? normalizeImageUrl(explicitImg, "") : extractYouTubeThumb(url);
+
+        list.push({
+          id: (row.ma_muc || row.mamuc || "").trim() || slugify(title) + "-" + (idx + 1),
+          menuKey: menuKey,
+          title: title,
+          tag: (row.nhan_phu || row.nhanphu || "").trim() || detectPlatformFromUrl(url),
+          url: url,
+          source: (row.nguon_tac_gia || row.nguontacgia || "").trim(),
+          summary: (row.tom_tat || row.tomtat || "").trim(),
+          content: (row.noi_dung_chi_tiet || row.noidungchitiet || "").trim(),
+          image: image,
+          verified: parseBool(row.da_xac_minh || row.daxacminh),
+          date: (row.ngay_dang || row.ngaydang || "").trim(),
+          status: "visible"
+        });
+      });
+
+      merged.dynamicItems = list;
+      stats.dynamicItemsVisible = list.length;
+    }
+
     return { data: merged, stats: stats };
   }
 
@@ -515,7 +613,9 @@
       kitchens: "BepCom0Dong",
       activities: "ThienNguyen",
       transparency: "CongKhaiMinhBach",
-      stories: "CauChuyen"
+      stories: "CauChuyen",
+      menus: "MenuHeader",
+      dynamicContent: "NoiDungDong"
     };
     const sheetId = extractSheetId(opts.sheetId || cfg.sheetId || "");
     const customBaseUrl = opts.customBaseUrl || "";
@@ -525,7 +625,7 @@
     }
 
     const timeoutMs = opts.timeoutMs || cfg.timeoutMs || 9000;
-    const keys = ["settings", "eateries", "kitchens", "activities", "transparency", "stories"];
+    const keys = ["settings", "eateries", "kitchens", "activities", "transparency", "stories", "menus", "dynamicContent"];
 
     const results = await Promise.allSettled(
       keys.map(function (k) {
@@ -700,6 +800,8 @@
   global.DieuTamSheets = {
     extractSheetId: extractSheetId,
     normalizeImageUrl: normalizeImageUrl,
+    extractYouTubeThumb: extractYouTubeThumb,
+    detectPlatformFromUrl: detectPlatformFromUrl,
     parseCoordinates: parseCoordinates,
     parseCSV: parseCSV,
     rowsToObjects: rowsToObjects,

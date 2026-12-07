@@ -29,6 +29,7 @@
     activityStatus: "all",
     transparencyCampaign: "all",
     contribTab: "eatery",
+    dynamicFilters: {}, // menuKey -> { tag: "all", search: "" }
     eventsBound: false,
     mapInstance: null,
     mapLayerGroup: null
@@ -660,25 +661,285 @@
   }
 
   /* ------------------------------------------------------------------------
-     Section 4: Transparency Log (auto-hides if empty!)
+     Dynamic Header Navigation & Zero-Code Universal Sections
+     ------------------------------------------------------------------------ */
+  const BUILTIN_SECTION_IDS = {
+    quan_chay: "quan-chay",
+    bep_0_dong: "bep-0-dong",
+    thien_nguyen: "thien-nguyen",
+    minh_bach: "minh-bach",
+    dong_gop: "dong-gop"
+  };
+
+  function getHeaderMenus() {
+    const raw = (DATA.headerMenus && DATA.headerMenus.length > 0 ? DATA.headerMenus : BASE_DATA.headerMenus) || [];
+    return raw.slice().sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+  }
+
+  function isBuiltinSectionHiddenByMenu(key) {
+    const m = getHeaderMenus().find(function (x) { return x.key === key; });
+    return Boolean(m && m.status === "hide_all");
+  }
+
+  function renderDynamicHeaderAndVisibility() {
+    const menus = getHeaderMenus();
+    const desktopNav = document.getElementById("desktopNav");
+    const mobileNavLinks = document.getElementById("mobileNavLinks");
+    const headerCtaBtn = document.getElementById("headerCtaBtn");
+    const mobileCtaBtn = document.getElementById("mobileCtaBtn");
+    const footerNavList = document.getElementById("footerNavList");
+
+    // 1. Apply hide_all to built-in sections
+    Object.keys(BUILTIN_SECTION_IDS).forEach(function (key) {
+      const sec = document.getElementById(BUILTIN_SECTION_IDS[key]);
+      if (!sec) return;
+      if (key === "minh_bach") return; // handled together with empty-log check in renderTransparency()
+      sec.hidden = isBuiltinSectionHiddenByMenu(key);
+    });
+
+    // 2. Determine which menu items are actually visible in Nav
+    const visibleTransLogs = (DATA.transparencyLogs || []).filter(function (l) { return l.status !== "hidden"; });
+    const navItems = menus.filter(function (m) {
+      if (m.type === "NUT_CTA") return false;
+      if (m.status !== "visible") return false;
+      if (m.key === "minh_bach" && visibleTransLogs.length === 0) return false;
+      return true;
+    });
+
+    function buildLinkAttrs(m) {
+      const isExt = m.type === "LINK_NGOAI" || /^https?:\/\//i.test(m.href);
+      return (
+        'href="' + escapeHtml(m.href) + '"' +
+        (isExt ? ' target="_blank" rel="noopener noreferrer"' : "")
+      );
+    }
+
+    if (desktopNav) {
+      desktopNav.innerHTML = navItems
+        .map(function (m) {
+          const isExt = m.type === "LINK_NGOAI" || /^https?:\/\//i.test(m.href);
+          return '<a ' + buildLinkAttrs(m) + ' class="nav__link">' + escapeHtml(m.label) + (isExt ? " ↗" : "") + "</a>";
+        })
+        .join("");
+    }
+
+    if (mobileNavLinks) {
+      mobileNavLinks.innerHTML = navItems
+        .map(function (m) {
+          const isExt = m.type === "LINK_NGOAI" || /^https?:\/\//i.test(m.href);
+          return '<a ' + buildLinkAttrs(m) + ' class="mobile-nav__link">' + escapeHtml(m.label) + (isExt ? " ↗" : "") + "</a>";
+        })
+        .join("");
+    }
+
+    // 3. Header CTA button (NUT_CTA)
+    const ctaItem = menus.find(function (m) { return m.type === "NUT_CTA"; });
+    const showCta = ctaItem && ctaItem.status === "visible" && !isBuiltinSectionHiddenByMenu("dong_gop");
+    [headerCtaBtn, mobileCtaBtn].forEach(function (btn) {
+      if (!btn) return;
+      if (!showCta) {
+        btn.hidden = true;
+        return;
+      }
+      btn.hidden = false;
+      btn.textContent = ctaItem.label;
+      btn.setAttribute("href", ctaItem.href || "#dong-gop");
+      if (/^https?:\/\//i.test(ctaItem.href || "")) {
+        btn.setAttribute("target", "_blank");
+        btn.setAttribute("rel", "noopener noreferrer");
+      } else {
+        btn.removeAttribute("target");
+        btn.removeAttribute("rel");
+      }
+    });
+
+    // 4. Footer section links (hide items marked hide_all)
+    if (footerNavList) {
+      const footerItems = menus.filter(function (m) {
+        if (m.type === "NUT_CTA" || m.status === "hide_all") return false;
+        if (m.key === "minh_bach" && visibleTransLogs.length === 0) return false;
+        return true;
+      });
+      footerNavList.innerHTML = footerItems
+        .map(function (m) {
+          const isExt = m.type === "LINK_NGOAI" || /^https?:\/\//i.test(m.href);
+          return "<li><a " + buildLinkAttrs(m) + ">" + escapeHtml(m.label) + (isExt ? " ↗" : "") + "</a></li>";
+        })
+        .join("");
+    }
+  }
+
+  function getPlatformClass(tag) {
+    const n = normalizeVN(tag);
+    if (n.includes("facebook") || n === "fb") return "platform-pill--facebook";
+    if (n.includes("tiktok")) return "platform-pill--tiktok";
+    if (n.includes("youtube") || n === "yt") return "platform-pill--youtube";
+    if (n.includes("zalo")) return "platform-pill--zalo";
+    if (n.includes("bao chi") || n.includes("bao")) return "platform-pill--baochi";
+    return "";
+  }
+
+  function renderDynamicSections() {
+    const root = document.getElementById("dynamicSectionsRoot");
+    if (!root) return;
+
+    const dynMenus = getHeaderMenus().filter(function (m) {
+      return m.type === "CHUYEN_MUC_DONG" && m.status !== "hide_all";
+    });
+
+    if (dynMenus.length === 0) {
+      root.innerHTML = "";
+      return;
+    }
+
+    const allItems = (DATA.dynamicItems || []).filter(function (it) { return it.status !== "hidden"; });
+
+    root.innerHTML = dynMenus
+      .map(function (menu, idx) {
+        const itemsForMenu = allItems.filter(function (it) { return it.menuKey === menu.key; });
+        if (!state.dynamicFilters[menu.key]) {
+          state.dynamicFilters[menu.key] = { tag: "all", search: "" };
+        }
+        const fState = state.dynamicFilters[menu.key];
+        const uniqueTags = Array.from(new Set(itemsForMenu.map(function (it) { return it.tag; }).filter(Boolean)));
+        if (fState.tag !== "all" && !uniqueTags.includes(fState.tag)) fState.tag = "all";
+
+        const secId = menu.href && menu.href.startsWith("#") ? menu.href.slice(1) : "sec-" + menu.key;
+        const tintedClass = idx % 2 === 1 ? " section--tinted" : "";
+
+        const chipsHtml =
+          '<button type="button" class="filter-chip' + (fState.tag === "all" ? " is-active" : "") + '" data-dyn-menu="' + escapeHtml(menu.key) + '" data-dyn-tag="all">Tất cả (' + itemsForMenu.length + ")</button>" +
+          uniqueTags
+            .map(function (t) {
+              return (
+                '<button type="button" class="filter-chip' + (fState.tag === t ? " is-active" : "") + '" data-dyn-menu="' + escapeHtml(menu.key) + '" data-dyn-tag="' + escapeHtml(t) + '">' +
+                escapeHtml(t) +
+                "</button>"
+              );
+            })
+            .join("");
+
+        return (
+          '<section class="section dynamic-section' + tintedClass + '" id="' + escapeHtml(secId) + '">' +
+          '<div class="container">' +
+          '<div class="section-head reveal">' +
+          '<p class="eyebrow">Cộng đồng chia sẻ &amp; lan tỏa</p>' +
+          '<h2 class="section__title">' + escapeHtml(menu.label) + "</h2>" +
+          (menu.desc ? '<p class="section-head__desc">' + escapeHtml(menu.desc) + "</p>" : "") +
+          "</div>" +
+          (menu.safetyNote
+            ? '<div class="dyn-safety-note reveal"><span aria-hidden="true">🛡️</span><div>' + escapeHtml(menu.safetyNote) + "</div></div>"
+            : "") +
+          '<div class="dyn-toolbar reveal">' +
+          '<div class="dyn-chips">' + chipsHtml + "</div>" +
+          '<label class="search-field dyn-search">' +
+          '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>' +
+          '<input type="search" value="' + escapeHtml(fState.search) + '" placeholder="Tìm kiếm trong mục này..." data-dyn-search="' + escapeHtml(menu.key) + '" autocomplete="off" />' +
+          "</label>" +
+          "</div>" +
+          '<div class="dyn-grid" id="dynGrid-' + escapeHtml(menu.key) + '">' +
+          renderDynamicCardsHtml(menu.key, itemsForMenu, fState) +
+          "</div>" +
+          "</div>" +
+          "</section>"
+        );
+      })
+      .join("");
+
+    attachImageFallbacks(root, FALLBACK_CHARITY_IMG);
+  }
+
+  function renderDynamicCardsHtml(menuKey, itemsForMenu, fState) {
+    const q = normalizeVN(fState.search);
+    const filtered = itemsForMenu.filter(function (it) {
+      if (fState.tag !== "all" && it.tag !== fState.tag) return false;
+      if (q) {
+        const hay = normalizeVN([it.title, it.tag, it.source, it.summary].join(" "));
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      return '<div class="menu-empty" style="grid-column:1/-1"><p>Chưa có bài viết hoặc liên kết nào phù hợp trong chuyên mục này.</p></div>';
+    }
+
+    return filtered
+      .map(function (it) {
+        const pCls = getPlatformClass(it.tag);
+        const mediaHtml = it.image
+          ? '<img src="' + escapeHtml(resolveImg(it.image, FALLBACK_CHARITY_IMG)) + '" alt="' + escapeHtml(it.title) + '" loading="lazy" />'
+          : '<div class="dyn-card__placeholder">' + escapeHtml(it.tag || "Chia sẻ cộng đồng") + "</div>";
+        const shareTarget = it.url || (window.location.origin + window.location.pathname + "?bai=" + encodeURIComponent(it.id));
+
+        return (
+          '<article class="dyn-card">' +
+          '<div class="dyn-card__media">' + mediaHtml + "</div>" +
+          '<div class="dyn-card__body">' +
+          '<div class="dyn-card__badges">' +
+          (it.tag ? '<span class="platform-pill ' + pCls + '">' + escapeHtml(it.tag) + "</span>" : "") +
+          (it.verified ? '<span class="verified-pill">✓ Nguồn đã kiểm tra</span>' : "") +
+          "</div>" +
+          '<h3 class="dyn-card__title">' + escapeHtml(it.title) + "</h3>" +
+          (it.source || it.date
+            ? '<p class="dyn-card__source">' + escapeHtml([it.source, it.date].filter(Boolean).join(" · ")) + "</p>"
+            : "") +
+          (it.summary ? '<p class="dyn-card__summary">' + escapeHtml(it.summary) + "</p>" : '<div style="flex:1"></div>') +
+          '<div class="dyn-card__actions">' +
+          (it.url
+            ? '<a href="' + escapeHtml(it.url) + '" target="_blank" rel="noopener noreferrer" class="btn btn--primary btn--sm">Mở bài gốc ↗</a>'
+            : "") +
+          (it.content
+            ? '<button type="button" class="btn btn--outline btn--sm" data-view-dyn="' + escapeHtml(it.id) + '">Đọc chi tiết</button>'
+            : "") +
+          '<button type="button" class="btn btn--outline btn--sm" data-copy-link="' + escapeHtml(shareTarget) + '">Sao chép link</button>' +
+          "</div>" +
+          "</div>" +
+          "</article>"
+        );
+      })
+      .join("");
+  }
+
+  function openDynamicItemDetail(id) {
+    const it = (DATA.dynamicItems || []).find(function (x) { return x.id === id; });
+    if (!it) return;
+    const shareUrl = window.location.origin + window.location.pathname + "?bai=" + encodeURIComponent(it.id);
+    const html =
+      (it.image ? '<img class="modal-hero-img" src="' + escapeHtml(resolveImg(it.image, FALLBACK_CHARITY_IMG)) + '" alt="' + escapeHtml(it.title) + '" />' : "") +
+      '<div class="modal-body-pad">' +
+      '<div class="dyn-card__badges">' +
+      (it.tag ? '<span class="platform-pill ' + getPlatformClass(it.tag) + '">' + escapeHtml(it.tag) + "</span>" : "") +
+      (it.verified ? '<span class="verified-pill">✓ Nguồn đã kiểm tra</span>' : "") +
+      "</div>" +
+      '<h2 class="modal-title" id="detailModalTitle">' + escapeHtml(it.title) + "</h2>" +
+      (it.source || it.date ? '<p class="dyn-card__source">' + escapeHtml([it.source, it.date].filter(Boolean).join(" · ")) + "</p>" : "") +
+      '<p class="modal-prose">' + escapeHtml(it.content || it.summary) + "</p>" +
+      '<div class="modal-actions">' +
+      (it.url ? '<a href="' + escapeHtml(it.url) + '" target="_blank" rel="noopener noreferrer" class="btn btn--primary">Mở bài gốc ↗</a>' : "") +
+      '<button type="button" class="btn btn--outline" data-copy-link="' + escapeHtml(shareUrl) + '">Sao chép link chia sẻ</button>' +
+      "</div>" +
+      "</div>";
+    openDetailModal(html);
+  }
+
+  /* ------------------------------------------------------------------------
+     Section 4: Transparency Log (auto-hides if empty or hidden by MenuHeader!)
      ------------------------------------------------------------------------ */
   function renderTransparency() {
     const section = document.getElementById("minh-bach");
-    const navLink = document.getElementById("navTransparencyLink");
     const tbody = document.getElementById("transparencyTableBody");
     const sel = document.getElementById("filterTransparencyCampaign");
     if (!section || !tbody) return;
 
     const logs = (DATA.transparencyLogs || []).filter(function (l) { return l.status !== "hidden"; });
 
-    if (logs.length === 0) {
+    if (logs.length === 0 || isBuiltinSectionHiddenByMenu("minh_bach")) {
       section.hidden = true;
-      if (navLink) navLink.hidden = true;
       return;
     }
 
     section.hidden = false;
-    if (navLink) navLink.hidden = false;
 
     if (sel) {
       const campaigns = Array.from(new Set(logs.map(function (l) { return l.campaign; }).filter(Boolean)));
@@ -1222,6 +1483,45 @@
       if (copyLink) {
         await copyToClipboard(copyLink.getAttribute("data-copy-link"));
         showToast("Đã sao chép đường link chia sẻ!");
+        return;
+      }
+
+      const viewDyn = e.target.closest("[data-view-dyn]");
+      if (viewDyn) {
+        openDynamicItemDetail(viewDyn.getAttribute("data-view-dyn"));
+        return;
+      }
+
+      const dynChip = e.target.closest("[data-dyn-tag]");
+      if (dynChip) {
+        const mKey = dynChip.getAttribute("data-dyn-menu");
+        const tag = dynChip.getAttribute("data-dyn-tag");
+        if (!state.dynamicFilters[mKey]) state.dynamicFilters[mKey] = { tag: "all", search: "" };
+        state.dynamicFilters[mKey].tag = tag;
+        document.querySelectorAll('[data-dyn-menu="' + mKey + '"][data-dyn-tag]').forEach(function (c) {
+          c.classList.toggle("is-active", c === dynChip);
+        });
+        const grid = document.getElementById("dynGrid-" + mKey);
+        if (grid) {
+          const itemsForMenu = (DATA.dynamicItems || []).filter(function (it) { return it.status !== "hidden" && it.menuKey === mKey; });
+          grid.innerHTML = renderDynamicCardsHtml(mKey, itemsForMenu, state.dynamicFilters[mKey]);
+          attachImageFallbacks(grid, FALLBACK_CHARITY_IMG);
+        }
+      }
+    });
+
+    // Delegated search input for any dynamic section
+    document.addEventListener("input", function (e) {
+      const inp = e.target.closest("[data-dyn-search]");
+      if (!inp) return;
+      const mKey = inp.getAttribute("data-dyn-search");
+      if (!state.dynamicFilters[mKey]) state.dynamicFilters[mKey] = { tag: "all", search: "" };
+      state.dynamicFilters[mKey].search = inp.value;
+      const grid = document.getElementById("dynGrid-" + mKey);
+      if (grid) {
+        const itemsForMenu = (DATA.dynamicItems || []).filter(function (it) { return it.status !== "hidden" && it.menuKey === mKey; });
+        grid.innerHTML = renderDynamicCardsHtml(mKey, itemsForMenu, state.dynamicFilters[mKey]);
+        attachImageFallbacks(grid, FALLBACK_CHARITY_IMG);
       }
     });
 
@@ -1323,7 +1623,7 @@
       });
     }
 
-    // Mobile nav toggle
+    // Mobile nav toggle (delegated click close for dynamic links)
     const menuToggle = document.getElementById("menuToggle");
     const mobileNav = document.getElementById("mobileNav");
     if (menuToggle && mobileNav) {
@@ -1332,30 +1632,26 @@
         mobileNav.hidden = isOpen;
         menuToggle.setAttribute("aria-expanded", String(!isOpen));
       });
-      mobileNav.querySelectorAll("a").forEach(function (link) {
-        link.addEventListener("click", function () {
+      mobileNav.addEventListener("click", function (e) {
+        if (e.target.closest("a")) {
           mobileNav.hidden = true;
           menuToggle.setAttribute("aria-expanded", "false");
-        });
+        }
       });
     }
 
-    // Sticky header & scroll spy
+    // Sticky header & dynamic scroll spy
     const header = document.getElementById("siteHeader");
-    const navLinks = Array.from(document.querySelectorAll(".nav__link"));
-    const sections = navLinks
-      .map(function (l) {
-        const id = l.getAttribute("href");
-        return id && id.startsWith("#") ? document.querySelector(id) : null;
-      })
-      .filter(Boolean);
-
     function onScroll() {
       if (header) header.classList.toggle("is-scrolled", window.scrollY > 18);
+      const navLinks = Array.from(document.querySelectorAll("#desktopNav .nav__link"));
       const pos = window.scrollY + 150;
       let activeId = "";
-      sections.forEach(function (sec) {
-        if (!sec.hidden && sec.offsetTop <= pos) activeId = "#" + sec.id;
+      navLinks.forEach(function (link) {
+        const href = link.getAttribute("href");
+        if (!href || !href.startsWith("#") || href.length < 2) return;
+        const sec = document.getElementById(href.slice(1));
+        if (sec && !sec.hidden && sec.offsetTop <= pos) activeId = href;
       });
       navLinks.forEach(function (l) {
         l.classList.toggle("is-active", l.getAttribute("href") === activeId);
@@ -1419,22 +1715,35 @@
     items.forEach(function (el) { revealObserver.observe(el); });
   }
 
+  let deepLinkHandled = false;
   function handleDeepLinks() {
+    if (deepLinkHandled) return;
     const params = new URLSearchParams(window.location.search);
     const quanId = params.get("quan");
     const hdId = params.get("hd");
-    if (quanId) openEateryDetail(quanId);
-    else if (hdId) openActivityDetail(hdId);
+    const baiId = params.get("bai");
+    if (quanId && (DATA.eateries || []).some(function (x) { return x.id === quanId; })) {
+      deepLinkHandled = true;
+      openEateryDetail(quanId);
+    } else if (hdId && (DATA.charityActivities || []).some(function (x) { return x.id === hdId; })) {
+      deepLinkHandled = true;
+      openActivityDetail(hdId);
+    } else if (baiId && (DATA.dynamicItems || []).some(function (x) { return x.id === baiId; })) {
+      deepLinkHandled = true;
+      openDynamicItemDetail(baiId);
+    }
   }
 
   function renderAll(nextData) {
     DATA = nextData || BASE_DATA;
     hydrateBindings();
+    renderDynamicHeaderAndVisibility();
     renderLunarStrip();
     populateEateryFilterDropdowns();
     renderEateries();
     renderKitchens();
     renderActivities();
+    renderDynamicSections();
     renderTransparency();
     renderCommitmentsAndStories();
     bindEvents();
@@ -1466,6 +1775,7 @@
 
     if (res.ok && res.data) {
       renderAll(res.data);
+      handleDeepLinks();
 
       if (previewSheet || previewCsvBase) {
         const bar = document.getElementById("previewSheetBar");

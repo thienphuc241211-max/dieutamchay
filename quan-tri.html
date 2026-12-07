@@ -217,7 +217,7 @@
       font-weight: 700;
       background: var(--bg-canvas);
     }
-    .status-select--DA_DUYET, .status-select--DANG_HOAT_DONG, .status-select--DANG_THUC_HIEN {
+    .status-select--DA_DUYET, .status-select--DANG_HOAT_DONG, .status-select--DANG_THUC_HIEN, .status-select--HIEN {
       background: #e6f4ea; color: #137333; border-color: #a8dab5;
     }
     .status-select--CHO_DUYET, .status-select--SAP_DIEN_RA {
@@ -354,6 +354,8 @@
         <button type="button" role="tab" class="menu-tab is-active" data-admin-tab="eateries" aria-selected="true">🍜 Quán chay</button>
         <button type="button" role="tab" class="menu-tab" data-admin-tab="kitchens" aria-selected="false">🍚 Bếp cơm 0đ</button>
         <button type="button" role="tab" class="menu-tab" data-admin-tab="activities" aria-selected="false">🤝 Thiện nguyện</button>
+        <button type="button" role="tab" class="menu-tab" data-admin-tab="dynamic" aria-selected="false">📚 Nội dung &amp; Link MXH</button>
+        <button type="button" role="tab" class="menu-tab" data-admin-tab="menus" data-super-only aria-selected="false">🧭 Menu Header</button>
         <button type="button" role="tab" class="menu-tab" data-admin-tab="settings" data-super-only aria-selected="false">⚙️ Cài đặt &amp; Thông báo</button>
         <button type="button" role="tab" class="menu-tab" data-admin-tab="admins" data-super-only aria-selected="false">🔐 Phân quyền Admin</button>
       </div>
@@ -488,6 +490,117 @@
               <tbody id="adminActivitiesBody"></tbody>
             </table>
           </div>
+        </section>
+      </div>
+
+      <!-- TAB 3B: DYNAMIC CONTENT & SOCIAL CHARITY LINKS (NoiDungDong) -->
+      <div id="tabPanel-dynamic" hidden>
+        <section class="ws-panel">
+          <div class="ws-panel__head">
+            <h2>Quản lý Link Thiện Nguyện MXH &amp; Nội Dung Chuyên Mục Động</h2>
+            <select id="adminDynMenuFilter" class="filter-select">
+              <option value="all">Tất cả chuyên mục động</option>
+            </select>
+          </div>
+          <div class="table-scroll">
+            <table class="transparency-table">
+              <thead><tr><th>Tiêu đề &amp; Nguồn</th><th>Thuộc chuyên mục</th><th>Nền tảng / Nhãn</th><th>Trạng thái</th></tr></thead>
+              <tbody id="adminDynamicBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="ws-panel">
+          <div class="ws-panel__head"><h2>+ Thêm Link Thiện Nguyện MXH / Bài Viết Mới</h2></div>
+          <form id="addDynamicForm" class="res-form">
+            <div class="form-grid-3">
+              <div class="field">
+                <label for="adMenuKey">Thuộc chuyên mục *</label>
+                <select id="adMenuKey" required></select>
+              </div>
+              <div class="field">
+                <label for="adUrl">Link bài viết / Video MXH (dán vào tự nhận nền tảng)</label>
+                <input type="url" id="adUrl" placeholder="https://www.facebook.com/... hoặc youtube.com / tiktok.com" />
+              </div>
+              <div class="field">
+                <label for="adTag">Nền tảng / Nhãn lọc</label>
+                <input type="text" id="adTag" list="adTagSuggestions" placeholder="Facebook, TikTok, YouTube, Báo chí..." />
+                <datalist id="adTagSuggestions">
+                  <option value="Facebook"></option>
+                  <option value="TikTok"></option>
+                  <option value="YouTube"></option>
+                  <option value="Zalo"></option>
+                  <option value="Báo chí"></option>
+                  <option value="Website khác"></option>
+                </datalist>
+              </div>
+            </div>
+            <div class="res-form__row">
+              <div class="field"><label for="adTitle">Tiêu đề hiển thị *</label><input type="text" id="adTitle" required placeholder="Ví dụ: Bếp cơm chay 0 đồng phát 300 suất mỗi sáng..." /></div>
+              <div class="field"><label for="adSource">Nguồn đăng / Tên kênh / Tác giả</label><input type="text" id="adSource" placeholder="Ví dụ: Báo Tuổi Trẻ / Fanpage Bếp Sen Trắng" /></div>
+            </div>
+            <div class="res-form__row">
+              <div class="field"><label for="adSummary">Tóm tắt ngắn (2–3 dòng) *</label><textarea id="adSummary" rows="2" required placeholder="Mô tả nhanh nội dung để bà con nắm ý chính..."></textarea></div>
+              <div class="field"><label for="adContent">Nội dung đọc chi tiết trên web (tùy chọn — mở Modal)</label><textarea id="adContent" rows="2" placeholder="Nếu nhập nội dung dài ở đây, thẻ sẽ hiện thêm nút Đọc chi tiết..."></textarea></div>
+            </div>
+            <div class="res-form__row">
+              <div class="field"><label for="adImage">Link ảnh bìa (để trống nếu link YouTube — tự lấy thumbnail)</label><input type="text" id="adImage" placeholder="Link ảnh Google Drive hoặc assets/images/..." /></div>
+              <div class="field">
+                <label for="adStatus">Trạng thái khi lưu</label>
+                <select id="adStatus">
+                  <option value="HIEN">HIEN (Hiển thị ngay)</option>
+                  <option value="CHO_DUYET">CHO_DUYET (Lưu nháp)</option>
+                </select>
+              </div>
+            </div>
+            <div class="checkbox-pills">
+              <label class="check-pill"><input type="checkbox" id="adVerified" checked /><span>✓ Gắn nhãn "Nguồn đã kiểm tra"</span></label>
+            </div>
+            <div><button type="submit" class="btn btn--primary">+ Đăng lên chuyên mục</button></div>
+          </form>
+        </section>
+      </div>
+
+      <!-- TAB 3C: DYNAMIC HEADER MENU MANAGER (SUPER_ADMIN ONLY) -->
+      <div id="tabPanel-menus" hidden>
+        <section class="ws-panel">
+          <div class="ws-panel__head"><h2>Quản Lý Thanh Menu Header (Ẩn / Hiện / Sắp Thứ Tự / Đổi Tên)</h2></div>
+          <p style="margin:0 0 1rem;font-size:0.86rem;color:var(--ink-secondary)">
+            <code>HIEN</code>: hiện đủ · <code>AN_MENU</code>: chỉ ẩn trên Header (vẫn hiện khối nội dung) · <code>AN_CA_KHOI</code>: ẩn cả Header lẫn khối nội dung tương ứng.
+          </p>
+          <div class="table-scroll">
+            <table class="transparency-table">
+              <thead><tr><th>Thứ tự</th><th>Tên hiển thị trên Menu</th><th>Loại &amp; Đường dẫn</th><th>Trạng thái</th></tr></thead>
+              <tbody id="adminMenusBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="ws-panel">
+          <div class="ws-panel__head"><h2>+ Thêm Menu / Chuyên Mục Mới Lên Header (Không Cần Sửa Code)</h2></div>
+          <form id="addMenuForm" class="res-form">
+            <div class="form-grid-3">
+              <div class="field"><label for="amLabel">Tên menu hiển thị *</label><input type="text" id="amLabel" required placeholder="Vd: Công thức nấu chay / Fanpage cộng đồng" /></div>
+              <div class="field">
+                <label for="amType">Loại menu</label>
+                <select id="amType">
+                  <option value="CHUYEN_MUC_DONG">CHUYEN_MUC_DONG (Tự tạo chuyên mục bài/link mới trên trang)</option>
+                  <option value="LINK_NGOAI">LINK_NGOAI (Mở đường link ngoài ở tab mới)</option>
+                  <option value="NUT_CTA">NUT_CTA (Nút nổi bật góc phải Header)</option>
+                </select>
+              </div>
+              <div class="field"><label for="amOrder">Thứ tự hiển thị</label><input type="number" id="amOrder" value="8" min="1" max="99" /></div>
+            </div>
+            <div class="res-form__row">
+              <div class="field"><label for="amKey">Mã menu không dấu (tự sinh nếu để trống)</label><input type="text" id="amKey" placeholder="Vd: cong_thuc_chay" /></div>
+              <div class="field"><label for="amHref">Đường dẫn (bắt buộc nếu chọn LINK_NGOAI; để trống nếu CHUYEN_MUC_DONG)</label><input type="text" id="amHref" placeholder="https://facebook.com/... hoặc để trống tự sinh" /></div>
+            </div>
+            <div class="res-form__row">
+              <div class="field"><label for="amDesc">Mô tả ngắn chuyên mục (cho CHUYEN_MUC_DONG)</label><input type="text" id="amDesc" placeholder="Giới thiệu ngắn hiển thị dưới tiêu đề chuyên mục..." /></div>
+              <div class="field"><label for="amSafety">Khung lưu ý an toàn (tùy chọn)</label><input type="text" id="amSafety" placeholder="Để trống nếu không cần hộp lưu ý..." /></div>
+            </div>
+            <div><button type="submit" class="btn btn--primary">+ Thêm menu mới lên Header</button></div>
+          </form>
         </section>
       </div>
 

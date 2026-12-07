@@ -110,16 +110,17 @@
         </span>
       </a>
 
-      <nav class="nav" aria-label="Điều hướng chính">
+      <nav class="nav" id="desktopNav" aria-label="Điều hướng chính">
         <a href="#quan-chay" class="nav__link">Quán chay</a>
         <a href="#bep-0-dong" class="nav__link">Bếp cơm 0đ</a>
         <a href="#thien-nguyen" class="nav__link">Thiện nguyện</a>
-        <a href="#minh-bach" class="nav__link" id="navTransparencyLink">Minh bạch</a>
+        <a href="#sec-link_thien_nguyen" class="nav__link">Link thiện nguyện</a>
+        <a href="#minh-bach" class="nav__link">Minh bạch</a>
         <a href="#dong-gop" class="nav__link">Chung tay</a>
       </nav>
 
       <div class="header__actions">
-        <a href="#dong-gop" class="btn btn--primary btn--sm header__cta">+ Gửi quán / Tin thiện nguyện</a>
+        <a href="#dong-gop" class="btn btn--primary btn--sm header__cta" id="headerCtaBtn">+ Gửi quán / Tin thiện nguyện</a>
 
         <button type="button" class="menu-toggle" id="menuToggle" aria-label="Mở menu di động" aria-expanded="false" aria-controls="mobileNav">
           <span></span><span></span><span></span>
@@ -130,13 +131,16 @@
     <!-- Mobile Navigation Panel -->
     <div class="mobile-nav" id="mobileNav" hidden>
       <div class="container mobile-nav__inner">
-        <a href="#quan-chay" class="mobile-nav__link">Bản đồ &amp; Danh bạ Quán chay</a>
-        <a href="#bep-0-dong" class="mobile-nav__link">Lịch Bếp cơm chay 0 đồng</a>
-        <a href="#thien-nguyen" class="mobile-nav__link">Hoạt động thiện nguyện</a>
-        <a href="#minh-bach" class="mobile-nav__link">Công khai minh bạch</a>
-        <a href="#dong-gop" class="mobile-nav__link">Gửi quán mới &amp; Đăng ký TNV</a>
+        <div id="mobileNavLinks">
+          <a href="#quan-chay" class="mobile-nav__link">Quán chay</a>
+          <a href="#bep-0-dong" class="mobile-nav__link">Bếp cơm 0đ</a>
+          <a href="#thien-nguyen" class="mobile-nav__link">Thiện nguyện</a>
+          <a href="#sec-link_thien_nguyen" class="mobile-nav__link">Link thiện nguyện</a>
+          <a href="#minh-bach" class="mobile-nav__link">Minh bạch</a>
+          <a href="#dong-gop" class="mobile-nav__link">Chung tay</a>
+        </div>
         <div class="mobile-nav__cta">
-          <a href="#dong-gop" class="btn btn--primary btn--block">Gửi quán chay / Đăng tin thiện nguyện</a>
+          <a href="#dong-gop" class="btn btn--primary btn--block" id="mobileCtaBtn">+ Gửi quán / Tin thiện nguyện</a>
           <a href="#" class="btn btn--outline btn--block" data-bind-href="zalo" target="_blank" rel="noopener noreferrer">Nhắn Zalo Ban điều phối</a>
         </div>
       </div>
@@ -327,6 +331,9 @@
         <div class="activities-grid" id="activitiesGrid"></div>
       </div>
     </section>
+
+    <!-- Zero-Code Universal Dynamic Sections Root (auto-rendered from MenuHeader + NoiDungDong) -->
+    <div id="dynamicSectionsRoot"></div>
 
     <!-- Section 4: Transparency Log (auto-hidden when CongKhaiMinhBach has 0 visible rows) -->
     <section class="section transparency-section" id="minh-bach">
@@ -631,7 +638,7 @@
 
         <div class="footer-col">
           <h3>Chuyên mục cộng đồng</h3>
-          <ul>
+          <ul id="footerNavList">
             <li><a href="#quan-chay">Danh bạ &amp; Bản đồ Quán chay</a></li>
             <li><a href="#bep-0-dong">Lịch Bếp cơm chay 0 đồng</a></li>
             <li><a href="#thien-nguyen">Hoạt động thiện nguyện</a></li>

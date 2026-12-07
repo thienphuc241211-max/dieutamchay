@@ -23,7 +23,9 @@ window.DIEU_TAM_DATA = {
       activities: "ThienNguyen",
       transparency: "CongKhaiMinhBach",
       stories: "CauChuyen",
-      admins: "PhanQuyenAdmin"
+      admins: "PhanQuyenAdmin",
+      menus: "MenuHeader",
+      dynamicContent: "NoiDungDong"
     },
     timeoutMs: 9000
   },
@@ -489,6 +491,86 @@ window.DIEU_TAM_DATA = {
       date: "Tháng 10/2026",
       summary:
         "Cô Năm nấu cơm chay 15 năm trong hẻm nhỏ không biết dùng Facebook. Đưa địa chỉ cô lên Diệu Tâm Chay, mấy ngày Rằm gần đây khách ghé đông hơn hẳn, cô mừng lắm.",
+      status: "visible"
+    }
+  ],
+
+  // Danh sách Menu Header động (đồng bộ từ tab MenuHeader trên Google Sheets)
+  headerMenus: [
+    { order: 1, key: "quan_chay", label: "Quán chay", type: "CHUYEN_MUC_CO_SAN", href: "#quan-chay", desc: "", safetyNote: "", status: "visible" },
+    { order: 2, key: "bep_0_dong", label: "Bếp cơm 0đ", type: "CHUYEN_MUC_CO_SAN", href: "#bep-0-dong", desc: "", safetyNote: "", status: "visible" },
+    { order: 3, key: "thien_nguyen", label: "Thiện nguyện", type: "CHUYEN_MUC_CO_SAN", href: "#thien-nguyen", desc: "", safetyNote: "", status: "visible" },
+    {
+      order: 4,
+      key: "link_thien_nguyen",
+      label: "Link thiện nguyện",
+      type: "CHUYEN_MUC_DONG",
+      href: "#sec-link_thien_nguyen",
+      desc: "Tổng hợp các bài viết, video và điểm thiện nguyện ý nghĩa từ Facebook, TikTok, YouTube, Zalo và báo chí chính thống để cộng đồng cùng lan tỏa.",
+      safetyNote: "Diệu Tâm Chay chỉ tổng hợp liên kết từ nguồn uy tín nhằm lan tỏa điều tử tế. Quý vị vui lòng kiểm chứng trực tiếp tại bài gốc trước khi thực hiện đóng góp tài chính.",
+      status: "visible"
+    },
+    { order: 5, key: "minh_bach", label: "Minh bạch", type: "CHUYEN_MUC_CO_SAN", href: "#minh-bach", desc: "", safetyNote: "", status: "visible" },
+    { order: 6, key: "dong_gop", label: "Chung tay", type: "CHUYEN_MUC_CO_SAN", href: "#dong-gop", desc: "", safetyNote: "", status: "visible" },
+    { order: 7, key: "nut_gui_quan", label: "+ Gửi quán / Tin thiện nguyện", type: "NUT_CTA", href: "#dong-gop", desc: "", safetyNote: "", status: "visible" }
+  ],
+
+  // Kho nội dung vạn năng cho mọi chuyên mục động (đồng bộ từ tab NoiDungDong)
+  dynamicItems: [
+    {
+      id: "fb-bep-chay-ung-buou",
+      menuKey: "link_thien_nguyen",
+      title: "Cộng đồng chia sẻ lịch phát cơm chay 0 đồng trước cổng Bệnh viện Ung Bướu",
+      tag: "Facebook",
+      url: "https://www.facebook.com",
+      source: "Nhóm Thiện Nguyện Bếp Sen Trắng",
+      summary: "Cập nhật hình ảnh thực tế mỗi sáng thứ 2–4–6 và kêu gọi tình nguyện viên phụ nhặt rau, chia hộp cơm nóng cho thân nhân bệnh nhân.",
+      content: "Bài viết chia sẻ lịch nấu bếp định kỳ, danh sách nguyên liệu rau củ sạch cần hỗ trợ tại bếp và hình ảnh trao 350 suất cơm mỗi buổi.\n\nBạn có thể nhấn 'Mở bài gốc' để theo dõi cập nhật mới nhất trực tiếp trên Facebook của nhóm.",
+      image: "assets/images/charity-bep-0-dong.jpg",
+      verified: true,
+      date: "07/12/2026",
+      status: "visible"
+    },
+    {
+      id: "tt-nhung-bua-com-treo",
+      menuKey: "link_thien_nguyen",
+      title: "Video ngắn: Tủ cơm chay treo 0 đồng ấm lòng người lao động giữa trưa Sài Gòn",
+      tag: "TikTok",
+      url: "https://www.tiktok.com",
+      source: "Kênh Góc Sẻ Chia Đời Thường",
+      summary: "Đoạn video ghi lại hình ảnh các cô chú bán vé số, tài xế xe ôm ghé nhận phiếu cơm chay treo đầy trân trọng tại quán chay nhỏ.",
+      content: "",
+      image: "assets/images/dish-com-la-sen.jpg",
+      verified: true,
+      date: "05/12/2026",
+      status: "visible"
+    },
+    {
+      id: "yt-nau-chay-thanh-dam",
+      menuKey: "link_thien_nguyen",
+      title: "Kênh chia sẻ cách nấu nồi nước dùng chay củ quả ngọt thanh cho bếp cộng đồng",
+      tag: "YouTube",
+      url: "https://www.youtube.com",
+      source: "Kênh Ẩm Thực Chay An Lành",
+      summary: "Hướng dẫn chi tiết công thức hầm nước dùng củ cải, mía lau, táo đỏ và nấm đông cô số lượng lớn cho các nhóm nấu cơm chay từ thiện.",
+      content: "",
+      image: "assets/images/dish-lau-nam.jpg",
+      verified: true,
+      date: "03/12/2026",
+      status: "visible"
+    },
+    {
+      id: "bc-lan-toa-bep-an-0-dong",
+      menuKey: "link_thien_nguyen",
+      title: "Báo chí ghi nhận: Những bếp ăn chay miễn phí tiếp sức bệnh nhân nghèo khắp các tỉnh thành",
+      tag: "Báo chí",
+      url: "https://tuoitre.vn",
+      source: "Chuyên mục Nhịp Sống Thiện Nguyện",
+      summary: "Bài phóng sự tổng hợp các mô hình bếp cơm chay 0 đồng bền bỉ nhiều năm qua nhờ sự chung tay thầm lặng của bà con địa phương.",
+      content: "",
+      image: "assets/images/charity-qua-cong-dong.jpg",
+      verified: true,
+      date: "01/12/2026",
       status: "visible"
     }
   ]

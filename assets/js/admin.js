@@ -28,9 +28,12 @@
     eateries: [],
     kitchens: [],
     activities: [],
+    menus: [],
+    dynamicItems: [],
     settingsMap: {},     // key -> { rowNumber, value }
     activeTab: "eateries",
-    eateryFilter: "all"
+    eateryFilter: "all",
+    dynMenuFilter: "all"
   };
 
   /* ------------------------------------------------------------------------
@@ -78,6 +81,12 @@
     const clean = String(raw || "").trim();
     if (!clean) return "";
     return clean.startsWith("'") ? clean : "'" + clean;
+  }
+
+  function safeSheetText(raw) {
+    const clean = String(raw || "").trim();
+    if (!clean) return "";
+    return /^[=+\-@]/.test(clean) ? "'" + clean : clean;
   }
 
   function isSuperAdmin() {
@@ -148,25 +157,39 @@
     return payload;
   }
 
+  function clearPublicSiteCache() {
+    try {
+      Object.keys(localStorage).forEach(function (k) {
+        if (k.startsWith("dieutamchay_community_cache_")) localStorage.removeItem(k);
+      });
+    } catch (e) {}
+  }
+
   async function updateCell(rangeA1, value) {
-    return sheetsApiRequest(
+    const res = await sheetsApiRequest(
       "/values/" + encodeURIComponent(rangeA1) + "?valueInputOption=USER_ENTERED",
       { method: "PUT", body: { values: [[value]] } }
     );
+    clearPublicSiteCache();
+    return res;
   }
 
   async function appendRow(rangeA1, rowArray) {
-    return sheetsApiRequest(
+    const res = await sheetsApiRequest(
       "/values/" + encodeURIComponent(rangeA1) + ":append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS",
       { method: "POST", body: { values: [rowArray] } }
     );
+    clearPublicSiteCache();
+    return res;
   }
 
   async function batchUpdateValues(dataEntries) {
-    return sheetsApiRequest("/values:batchUpdate", {
+    const res = await sheetsApiRequest("/values:batchUpdate", {
       method: "POST",
       body: { valueInputOption: "USER_ENTERED", data: dataEntries }
     });
+    clearPublicSiteCache();
+    return res;
   }
 
   /* ------------------------------------------------------------------------
@@ -327,7 +350,9 @@
       "BepCom0Dong!A1:O150",
       "ThienNguyen!A1:N150",
       "CaiDatChung!A1:C60",
-      "PhanQuyenAdmin!A1:E100"
+      "PhanQuyenAdmin!A1:E100",
+      "MenuHeader!A1:H100",
+      "NoiDungDong!A1:L300"
     ];
     const query = ranges.map(function (r) { return "ranges=" + encodeURIComponent(r); }).join("&");
 
@@ -340,11 +365,15 @@
       parseActivitiesRows((valueRanges[2] && valueRanges[2].values) || []);
       parseSettingsRows((valueRanges[3] && valueRanges[3].values) || []);
       parseAdminsRows((valueRanges[4] && valueRanges[4].values) || []);
+      parseMenusRows((valueRanges[5] && valueRanges[5].values) || []);
+      parseDynamicRows((valueRanges[6] && valueRanges[6].values) || []);
 
       renderDashboardCounters();
       renderEateriesAdmin();
       renderKitchensAdmin();
       renderActivitiesAdmin();
+      renderDynamicAdmin();
+      renderMenusAdmin();
       renderSettingsAdmin();
       renderAdminsPanel();
 
@@ -445,6 +474,45 @@
         role: String(r[2] || "KIEM_DUYET").trim().toUpperCase(),
         status: String(r[3] || "HOAT_DONG").trim().toUpperCase(),
         note: r[4] || ""
+      });
+    }
+  }
+
+  function parseMenusRows(rows) {
+    state.menus = [];
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i] || [];
+      if (!r[1] && !r[2]) continue;
+      state.menus.push({
+        rowNumber: i + 1,
+        order: parseInt(r[0], 10) || i,
+        key: String(r[1] || "").trim(),
+        label: String(r[2] || "").trim(),
+        type: String(r[3] || "CHUYEN_MUC_DONG").trim().toUpperCase(),
+        href: String(r[4] || "").trim(),
+        desc: String(r[5] || "").trim(),
+        safetyNote: String(r[6] || "").trim(),
+        status: String(r[7] || "HIEN").trim().toUpperCase()
+      });
+    }
+    state.menus.sort(function (a, b) { return a.order - b.order; });
+  }
+
+  function parseDynamicRows(rows) {
+    state.dynamicItems = [];
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i] || [];
+      if (!r[2]) continue;
+      state.dynamicItems.push({
+        rowNumber: i + 1,
+        id: String(r[0] || "").trim(),
+        menuKey: String(r[1] || "").trim(),
+        title: String(r[2] || "").trim(),
+        tag: String(r[3] || "").trim(),
+        url: String(r[4] || "").trim(),
+        source: String(r[5] || "").trim(),
+        date: String(r[10] || "").trim(),
+        status: String(r[11] || "HIEN").trim().toUpperCase()
       });
     }
   }
@@ -560,6 +628,105 @@
       .join("");
   }
 
+  function renderDynamicAdmin() {
+    const filterSel = document.getElementById("adminDynMenuFilter");
+    const formSel = document.getElementById("adMenuKey");
+    const tbody = document.getElementById("adminDynamicBody");
+    const dynMenus = state.menus.filter(function (m) { return m.type === "CHUYEN_MUC_DONG"; });
+
+    if (filterSel) {
+      filterSel.innerHTML =
+        '<option value="all">Tất cả chuyên mục động (' + state.dynamicItems.length + ")</option>" +
+        dynMenus
+          .map(function (m) {
+            return '<option value="' + escapeHtml(m.key) + '">' + escapeHtml(m.label) + " (" + escapeHtml(m.key) + ")</option>";
+          })
+          .join("");
+      filterSel.value = state.dynMenuFilter;
+    }
+
+    if (formSel) {
+      formSel.innerHTML =
+        dynMenus.length > 0
+          ? dynMenus
+              .map(function (m) {
+                return '<option value="' + escapeHtml(m.key) + '">' + escapeHtml(m.label) + " (" + escapeHtml(m.key) + ")</option>";
+              })
+              .join("")
+          : '<option value="link_thien_nguyen">Link thiện nguyện (link_thien_nguyen)</option>';
+    }
+
+    if (!tbody) return;
+    const list = state.dynamicItems.filter(function (it) {
+      return state.dynMenuFilter === "all" || it.menuKey === state.dynMenuFilter;
+    });
+
+    if (list.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--ink-muted)">Chưa có bài viết hoặc link nào trong mục này.</td></tr>';
+      return;
+    }
+
+    const labelByKey = {};
+    dynMenus.forEach(function (m) { labelByKey[m.key] = m.label; });
+
+    tbody.innerHTML = list
+      .map(function (it) {
+        return (
+          "<tr>" +
+          "<td><strong>" + escapeHtml(it.title) + "</strong><br/><small style='color:var(--ink-muted)'>" +
+          escapeHtml([it.source, it.date].filter(Boolean).join(" · ")) +
+          (it.url ? ' · <a href="' + escapeHtml(it.url) + '" target="_blank" rel="noopener noreferrer" class="text-action">Mở link ↗</a>' : "") +
+          "</small></td>" +
+          "<td><span class='badge-inline'>" + escapeHtml(labelByKey[it.menuKey] || it.menuKey) + "</span></td>" +
+          "<td>" + escapeHtml(it.tag || "—") + "</td>" +
+          "<td>" +
+          '<select class="status-select status-select--' + escapeHtml(it.status) + '" data-dyn-row="' + it.rowNumber + '">' +
+          ["HIEN", "CHO_DUYET", "AN"]
+            .map(function (opt) { return '<option value="' + opt + '"' + (it.status === opt ? " selected" : "") + ">" + opt + "</option>"; })
+            .join("") +
+          "</select>" +
+          "</td>" +
+          "</tr>"
+        );
+      })
+      .join("");
+  }
+
+  function renderMenusAdmin() {
+    const tbody = document.getElementById("adminMenusBody");
+    if (!tbody) return;
+
+    const statusClass = function (st) {
+      if (st === "HIEN") return "DA_DUYET";
+      if (st === "AN_MENU") return "TAM_NGHI";
+      return "AN";
+    };
+
+    tbody.innerHTML = state.menus
+      .map(function (m) {
+        return (
+          "<tr>" +
+          '<td><input type="number" min="1" max="99" value="' + m.order + '" data-menu-order-input="' + m.rowNumber + '" style="width:66px;padding:0.35rem 0.5rem;border-radius:8px;border:1px solid var(--border-strong)" /></td>' +
+          "<td>" +
+          '<div class="inline-edit">' +
+          '<input type="text" value="' + escapeHtml(m.label) + '" data-menu-label-input="' + m.rowNumber + '" />' +
+          '<button type="button" class="btn btn--outline btn--sm" data-save-menu-row="' + m.rowNumber + '">Lưu</button>' +
+          "</div>" +
+          "</td>" +
+          "<td><span class='badge-inline'>" + escapeHtml(m.type) + "</span><br/><small style='color:var(--ink-muted)'>" + escapeHtml(m.href || m.key) + "</small></td>" +
+          "<td>" +
+          '<select class="status-select status-select--' + statusClass(m.status) + '" data-menu-status-row="' + m.rowNumber + '">' +
+          ["HIEN", "AN_MENU", "AN_CA_KHOI"]
+            .map(function (opt) { return '<option value="' + opt + '"' + (m.status === opt ? " selected" : "") + ">" + opt + "</option>"; })
+            .join("") +
+          "</select>" +
+          "</td>" +
+          "</tr>"
+        );
+      })
+      .join("");
+  }
+
   function renderSettingsAdmin() {
     const getV = function (k) { return (state.settingsMap[k] && state.settingsMap[k].value) || ""; };
     const mapFields = {
@@ -610,7 +777,7 @@
      Tab Switching & Write Event Handlers
      ------------------------------------------------------------------------ */
   function switchAdminTab(tabName) {
-    if ((tabName === "settings" || tabName === "admins") && !isSuperAdmin()) return;
+    if ((tabName === "settings" || tabName === "admins" || tabName === "menus") && !isSuperAdmin()) return;
     state.activeTab = tabName;
 
     document.querySelectorAll("[data-admin-tab]").forEach(function (btn) {
@@ -619,7 +786,7 @@
       btn.setAttribute("aria-selected", String(active));
     });
 
-    ["eateries", "kitchens", "activities", "settings", "admins"].forEach(function (k) {
+    ["eateries", "kitchens", "activities", "dynamic", "menus", "settings", "admins"].forEach(function (k) {
       const panel = document.getElementById("tabPanel-" + k);
       if (panel) panel.hidden = k !== tabName;
     });
@@ -663,6 +830,25 @@
       ef.addEventListener("change", function () {
         state.eateryFilter = ef.value;
         renderEateriesAdmin();
+      });
+    }
+
+    // Dynamic content menu filter & auto-detect social platform on URL input
+    const df = document.getElementById("adminDynMenuFilter");
+    if (df) {
+      df.addEventListener("change", function () {
+        state.dynMenuFilter = df.value;
+        renderDynamicAdmin();
+      });
+    }
+
+    const adUrlInp = document.getElementById("adUrl");
+    const adTagInp = document.getElementById("adTag");
+    if (adUrlInp && adTagInp) {
+      adUrlInp.addEventListener("input", function () {
+        if (!adUrlInp.value.trim()) return;
+        const detected = Sheets.detectPlatformFromUrl(adUrlInp.value);
+        if (detected) adTagInp.value = detected;
       });
     }
 
@@ -728,6 +914,42 @@
         } finally {
           selA.disabled = false;
         }
+        return;
+      }
+
+      const selDyn = e.target.closest("[data-dyn-row]");
+      if (selDyn) {
+        const row = selDyn.getAttribute("data-dyn-row");
+        const val = selDyn.value;
+        selDyn.disabled = true;
+        try {
+          await updateCell("NoiDungDong!L" + row, val);
+          const item = state.dynamicItems.find(function (x) { return String(x.rowNumber) === String(row); });
+          if (item) item.status = val;
+          selDyn.className = "status-select status-select--" + val;
+          showToast("✓ Đã chuyển trạng thái bài viết/link sang " + val);
+        } catch (err) {
+          showToast("✕ Lỗi lưu Google Sheets: " + err.message);
+          await loadAllAdminData();
+        } finally {
+          selDyn.disabled = false;
+        }
+        return;
+      }
+
+      const selMenu = e.target.closest("[data-menu-status-row]");
+      if (selMenu && isSuperAdmin()) {
+        const row = selMenu.getAttribute("data-menu-status-row");
+        const val = selMenu.value;
+        selMenu.disabled = true;
+        try {
+          await updateCell("MenuHeader!H" + row, val);
+          await loadAllAdminData();
+          showToast("✓ Đã cập nhật hiển thị Menu Header sang " + val + "!");
+        } catch (err) {
+          showToast("✕ Lỗi lưu Google Sheets: " + err.message);
+          selMenu.disabled = false;
+        }
       }
     });
 
@@ -762,6 +984,27 @@
         } catch (err) {
           showToast("✕ Lỗi lưu: " + err.message);
           toggleAdmin.disabled = false;
+        }
+        return;
+      }
+
+      const saveMenuBtn = e.target.closest("[data-save-menu-row]");
+      if (saveMenuBtn && isSuperAdmin()) {
+        const row = saveMenuBtn.getAttribute("data-save-menu-row");
+        const ordInp = document.querySelector('[data-menu-order-input="' + row + '"]');
+        const lblInp = document.querySelector('[data-menu-label-input="' + row + '"]');
+        if (!ordInp || !lblInp) return;
+        saveMenuBtn.disabled = true;
+        try {
+          await batchUpdateValues([
+            { range: "MenuHeader!A" + row, values: [[parseInt(ordInp.value, 10) || 1]] },
+            { range: "MenuHeader!C" + row, values: [[safeSheetText(lblInp.value)]] }
+          ]);
+          await loadAllAdminData();
+          showToast("✓ Đã cập nhật tên & thứ tự Menu Header!");
+        } catch (err) {
+          showToast("✕ Lỗi lưu: " + err.message);
+          saveMenuBtn.disabled = false;
         }
       }
     });
@@ -852,6 +1095,108 @@
           showToast("✓ Đã thêm điểm bếp 0đ mới vào Google Sheets!");
         } catch (err) {
           showToast("✕ Không ghi được vào Sheet: " + err.message);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
+
+    // Form: Add new Dynamic Content / Social Charity Link (NoiDungDong)
+    const addDynForm = document.getElementById("addDynamicForm");
+    if (addDynForm) {
+      addDynForm.addEventListener("submit", async function (e) {
+        e.preventDefault();
+        const menuKey = document.getElementById("adMenuKey").value;
+        const title = (document.getElementById("adTitle").value || "").trim();
+        const summary = (document.getElementById("adSummary").value || "").trim();
+        if (!menuKey || !title || !summary) {
+          showToast("Vui lòng chọn chuyên mục, nhập Tiêu đề và Tóm tắt.");
+          return;
+        }
+        const url = (document.getElementById("adUrl").value || "").trim();
+        const tag = (document.getElementById("adTag").value || "").trim() || Sheets.detectPlatformFromUrl(url);
+        const now = new Date();
+        const dd = String(now.getDate()).padStart(2, "0");
+        const mm = String(now.getMonth() + 1).padStart(2, "0");
+        const todayStr = "'" + dd + "/" + mm + "/" + now.getFullYear();
+
+        const btn = addDynForm.querySelector('button[type="submit"]');
+        btn.disabled = true;
+        try {
+          await appendRow("NoiDungDong!A:L", [
+            slugify(title).slice(0, 42),
+            menuKey,
+            safeSheetText(title),
+            safeSheetText(tag),
+            url,
+            safeSheetText(document.getElementById("adSource").value),
+            safeSheetText(summary),
+            safeSheetText(document.getElementById("adContent").value),
+            (document.getElementById("adImage").value || "").trim(),
+            document.getElementById("adVerified").checked ? "CO" : "KHONG",
+            todayStr,
+            document.getElementById("adStatus").value
+          ]);
+          addDynForm.reset();
+          await loadAllAdminData();
+          showToast("✓ Đã thêm bài viết / link mới lên Google Sheets!");
+        } catch (err) {
+          showToast("✕ Không ghi được vào Sheet: " + err.message);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
+
+    // Form: Add new Zero-Code Menu / Dynamic Section (MenuHeader — SUPER_ADMIN)
+    const addMenuForm = document.getElementById("addMenuForm");
+    if (addMenuForm) {
+      addMenuForm.addEventListener("submit", async function (e) {
+        e.preventDefault();
+        if (!isSuperAdmin()) return;
+        const label = (document.getElementById("amLabel").value || "").trim();
+        const type = document.getElementById("amType").value;
+        const order = parseInt(document.getElementById("amOrder").value, 10) || (state.menus.length + 1);
+        const keyInput = (document.getElementById("amKey").value || "").trim();
+        const key = slugify(keyInput || label).replace(/-/g, "_") || ("muc_" + Date.now().toString(36));
+        let href = (document.getElementById("amHref").value || "").trim();
+
+        if (!label) {
+          showToast("Vui lòng nhập Tên menu hiển thị.");
+          return;
+        }
+        if (type === "LINK_NGOAI" && !href) {
+          showToast("Với loại LINK_NGOAI, vui lòng nhập đường dẫn https://...");
+          return;
+        }
+        if (type === "CHUYEN_MUC_DONG" && !href) {
+          href = "#sec-" + key;
+        }
+
+        const dup = state.menus.some(function (m) { return m.key === key; });
+        if (dup) {
+          showToast("Mã menu '" + key + "' đã tồn tại — hãy đặt mã khác.");
+          return;
+        }
+
+        const btn = addMenuForm.querySelector('button[type="submit"]');
+        btn.disabled = true;
+        try {
+          await appendRow("MenuHeader!A:H", [
+            order,
+            key,
+            safeSheetText(label),
+            type,
+            safeSheetText(href),
+            safeSheetText(document.getElementById("amDesc").value),
+            safeSheetText(document.getElementById("amSafety").value),
+            "HIEN"
+          ]);
+          addMenuForm.reset();
+          await loadAllAdminData();
+          showToast("✓ Đã tạo menu '" + label + "' trên Header — không cần sửa code!");
+        } catch (err) {
+          showToast("✕ Không thêm được menu: " + err.message);
         } finally {
           btn.disabled = false;
         }
