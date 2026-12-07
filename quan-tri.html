@@ -298,18 +298,17 @@
     </div>
   </header>
 
-  <!-- LOCKED AUTH GATE (Visible by default until Google OAuth + PhanQuyenAdmin verified) -->
+  <!-- LOCKED AUTH GATE (Minimal zero-disclosure screen until Google OAuth + RBAC verified) -->
   <section class="auth-gate" id="authGate">
     <div class="auth-card">
       <div class="auth-card__head">
-        <p class="eyebrow">Chỉ dành cho Quản trị viên được cấp quyền</p>
-        <h1 class="auth-card__title">Đăng nhập bằng tài khoản Google</h1>
+        <p class="eyebrow">Khu vực nội bộ</p>
+        <h1 class="auth-card__title">Cổng Quản Trị Diệu Tâm Chay</h1>
         <p class="auth-card__sub">
-          Danh sách tài khoản được phép truy cập được cấu hình trực tiếp trong tab <code>PhanQuyenAdmin</code> trên Google Sheets của Diệu Tâm Chay.
+          Vui lòng đăng nhập bằng tài khoản Google đã được cấp quyền quản trị.
         </p>
       </div>
 
-      <!-- Google Sign-In Action (shown when google_oauth_client_id is set) -->
       <div id="googleSignInWrap" hidden>
         <button type="button" class="google-btn" id="googleSignInBtn">
           <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
@@ -320,36 +319,6 @@
           </svg>
           <span>Đăng nhập bằng tài khoản Google</span>
         </button>
-
-        <div class="auth-security-note">
-          <strong>Bảo mật 2 lớp:</strong> Ngoài kiểm tra danh sách email trong tab <code>PhanQuyenAdmin</code>, mọi thao tác duyệt/ghi dữ liệu đều dùng trực tiếp OAuth Token của bạn để Google Server kiểm tra quyền <strong>Người chỉnh sửa (Editor)</strong> thật trên file Google Sheets.
-        </div>
-      </div>
-
-      <!-- One-time Setup Guide (auto-shown only when google_oauth_client_id is still empty in CaiDatChung) -->
-      <div id="oauthSetupCard" hidden>
-        <div class="status-box">
-          <strong>Hoàn tất 1 bước cuối: Dán Google OAuth Client ID vào tab <code>CaiDatChung</code></strong>
-          <ol class="setup-steps">
-            <li>Mở <a href="https://console.cloud.google.com/apis/library/sheets.googleapis.com" target="_blank" rel="noopener noreferrer" class="text-action">Google Cloud Console</a> (tài khoản <code>thienphuc241211@gmail.com</code>) → tạo Project mới (vd: <code>DieuTamChay</code>) và bật <strong>Google Sheets API</strong>.</li>
-            <li>Vào <strong>OAuth consent screen / Audience</strong> → chọn <strong>External</strong> → thêm <code>thienphuc241211@gmail.com</code> vào mục <strong>Test users</strong>.</li>
-            <li>Vào <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer" class="text-action">Credentials → Create OAuth Client ID (Web application)</a> → mục <strong>Authorized JavaScript origins</strong> thêm:
-              <div class="origin-copy-row">
-                <button type="button" class="btn btn--outline btn--sm" data-copy-text="https://dieutamchay.com">Copy https://dieutamchay.com</button>
-                <button type="button" class="btn btn--outline btn--sm" data-copy-text="https://www.dieutamchay.com">Copy https://www.dieutamchay.com</button>
-              </div>
-            </li>
-            <li>Sao chép <strong>Client ID</strong> dán vào dòng <code>google_oauth_client_id</code> trong <a href="#" id="setupSheetSettingsLink" target="_blank" rel="noopener noreferrer" class="text-action">tab CaiDatChung trên Google Sheets ↗</a> rồi tải lại trang này!</li>
-          </ol>
-
-          <div class="field" style="margin-top:0.85rem">
-            <label for="tempClientIdInput">Hoặc dán thử Client ID ngay tại đây để test trước khi lưu vào Sheet:</label>
-            <div class="inline-edit">
-              <input type="text" id="tempClientIdInput" placeholder="1234567890-xxxx.apps.googleusercontent.com" />
-              <button type="button" class="btn btn--primary btn--sm" id="applyTempClientBtn">Áp dụng</button>
-            </div>
-          </div>
-        </div>
       </div>
 
       <div id="authStatusBox" class="status-box" hidden></div>
@@ -583,7 +552,7 @@
             </div>
             <div class="field"><label for="naNote">Ghi chú</label><input type="text" id="naNote" placeholder="Phụ trách duyệt quán khu vực Bình Thạnh..." /></div>
             <div class="checkbox-pills">
-              <label class="check-pill"><input type="checkbox" id="naHash" /><span>🔒 Mã hóa SHA-256 trước khi lưu (ẩn địa chỉ email khỏi sheet công khai)</span></label>
+              <label class="check-pill"><input type="checkbox" id="naHash" checked /><span>🔒 Mã hóa SHA-256 trước khi lưu (ẩn địa chỉ email khỏi sheet công khai)</span></label>
             </div>
             <div><button type="submit" class="btn btn--primary">+ Thêm vào tab PhanQuyenAdmin</button></div>
           </form>

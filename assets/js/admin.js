@@ -22,6 +22,7 @@
     accessToken: "",
     tokenExpiresAt: 0,
     user: null,          // { email, name, picture }
+    userEmailHash: "",   // SHA-256 hex of user.email for self-lock protection
     adminRecord: null,   // { rowNumber, role, status, name }
     admins: [],
     eateries: [],
@@ -100,6 +101,7 @@
     state.accessToken = "";
     state.tokenExpiresAt = 0;
     state.user = null;
+    state.userEmailHash = "";
     state.adminRecord = null;
     try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
   }
@@ -249,13 +251,13 @@
     state.accessToken = tokenResp.access_token;
     state.tokenExpiresAt = Date.now() + Math.max(60, (parseInt(tokenResp.expires_in, 10) || 3500) - 60) * 1000;
 
-    setAuthMessage("", "Đang xác minh tài khoản Google với bảng phân quyền <code>PhanQuyenAdmin</code>...");
+    setAuthMessage("", "Đang xác thực quyền truy cập...");
 
     try {
       const userRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
         headers: { Authorization: "Bearer " + state.accessToken }
       });
-      if (!userRes.ok) throw new Error("Không đọc được thông tin tài khoản Google (HTTP " + userRes.status + ").");
+      if (!userRes.ok) throw new Error("Không xác minh được tài khoản Google.");
       const userInfo = await userRes.json();
 
       if (!userInfo.email || userInfo.email_verified === false) {
@@ -264,22 +266,15 @@
 
       // Always re-fetch live PhanQuyenAdmin so locking an admin takes effect immediately
       const cfg = await Sheets.fetchAdminConfig(BASE_DATA, { sheetId: state.sheetId });
-      if (!cfg.ok) throw new Error(cfg.error || "Không tải được danh sách phân quyền.");
+      if (!cfg.ok) throw new Error("Không thể kết nối kiểm tra quyền truy cập.");
 
       const check = await Sheets.verifyAdminAccess(userInfo.email, cfg.admins);
       if (!check.allowed) {
-        const deniedEmail = userInfo.email;
         try { window.google.accounts.oauth2.revoke(state.accessToken, function () {}); } catch (e) {}
         clearSession();
-        const reasonText =
-          check.reason === "LOCKED"
-            ? "Tài khoản <strong>" + escapeHtml(deniedEmail) + "</strong> hiện đang bị <strong>KHÓA</strong> trong tab <code>PhanQuyenAdmin</code>."
-            : "Tài khoản <strong>" + escapeHtml(deniedEmail) + "</strong> chưa có trong danh sách <code>PhanQuyenAdmin</code> của Google Sheets.";
         setAuthMessage(
           "err",
-          "<strong>Từ chối truy cập trang quản trị.</strong><br/>" +
-          reasonText +
-          "<br/>Nếu bạn là thành viên Ban điều phối, hãy nhờ Quản trị viên chính thêm email vào tab <code>PhanQuyenAdmin</code>."
+          "<strong>Tài khoản này không có quyền truy cập.</strong><br/>Vui lòng đăng nhập bằng tài khoản Google quản trị hợp lệ."
         );
         return;
       }
@@ -289,6 +284,7 @@
         name: userInfo.name || check.admin.name,
         picture: userInfo.picture || ""
       };
+      state.userEmailHash = await Sheets.sha256Hex(state.user.email);
       state.adminRecord = check.admin;
       saveSession();
       setAuthMessage("", "");
@@ -579,7 +575,7 @@
 
     tbody.innerHTML = state.admins
       .map(function (a) {
-        const isSelf = state.user && (a.email === state.user.email);
+        const isSelf = state.user && (a.email === state.user.email || (state.userEmailHash && a.email === state.userEmailHash));
         const displayEmail = a.isHashed ? a.email.slice(0, 14) + "… (SHA-256)" : a.email;
         const nextStatus = a.status === "HOAT_DONG" ? "KHOA" : "HOAT_DONG";
         return (
@@ -621,46 +617,19 @@
   }
 
   function bindAdminEvents() {
-    // Copy helper buttons on setup card
-    document.querySelectorAll("[data-copy-text]").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        copyText(btn.getAttribute("data-copy-text"));
-      });
-    });
-
-    // Temp Client ID apply (for testing before pasting into CaiDatChung)
-    const applyTempClientBtn = document.getElementById("applyTempClientBtn");
-    if (applyTempClientBtn) {
-      applyTempClientBtn.addEventListener("click", function () {
-        const val = (document.getElementById("tempClientIdInput").value || "").trim();
-        if (!val || !val.includes(".apps.googleusercontent.com")) {
-          setAuthMessage("err", "Client ID phải có dạng <code>xxxx.apps.googleusercontent.com</code>.");
-          return;
-        }
-        state.oauthClientId = val;
-        if (initGoogleTokenClient(val)) {
-          document.getElementById("oauthSetupCard").hidden = true;
-          document.getElementById("googleSignInWrap").hidden = false;
-          setAuthMessage("ok", "Đã nạp Client ID tạm thời — bấm nút bên dưới để đăng nhập Google! (Đừng quên dán vào dòng <code>google_oauth_client_id</code> trong tab <code>CaiDatChung</code> để lưu vĩnh viễn).");
-        } else {
-          setAuthMessage("err", "Thư viện Google Sign-In chưa tải xong — thử tải lại trang.");
-        }
-      });
-    }
-
     // Google Sign-In Button
     const signInBtn = document.getElementById("googleSignInBtn");
     if (signInBtn) {
       signInBtn.addEventListener("click", function () {
         if (!state.oauthClientId) {
-          setAuthMessage("err", "Chưa có Google OAuth Client ID trong tab <code>CaiDatChung</code>.");
+          setAuthMessage("err", "Cổng quản trị hiện đang tạm khóa.");
           return;
         }
         if (!state.tokenClient && !initGoogleTokenClient(state.oauthClientId)) {
-          setAuthMessage("err", "Thư viện Google Identity Services chưa tải xong — hãy kiểm tra kết nối mạng và tải lại trang.");
+          setAuthMessage("err", "Không tải được dịch vụ đăng nhập Google — vui lòng thử tải lại trang.");
           return;
         }
-        setAuthMessage("", "Đang mở cửa sổ chọn tài khoản Google...");
+        setAuthMessage("", "Đang mở cửa sổ đăng nhập Google...");
         state.tokenClient.requestAccessToken({ prompt: "select_account" });
       });
     }
@@ -971,24 +940,12 @@
     state.sheetId = cfg.sheetId;
     state.oauthClientId = cfg.oauthClientId;
 
-    const sheetDirectLink = document.getElementById("setupSheetSettingsLink");
-    if (sheetDirectLink && state.sheetId) {
-      sheetDirectLink.href =
-        "https://docs.google.com/spreadsheets/d/" + encodeURIComponent(state.sheetId) + "/edit#gid=101";
-    }
-
-    if (!cfg.ok) {
-      setAuthMessage("err", "<strong>Không đọc được cấu hình từ Google Sheets:</strong> " + escapeHtml(cfg.error));
-      return;
-    }
-
-    if (!state.oauthClientId) {
-      document.getElementById("oauthSetupCard").hidden = false;
+    if (!cfg.ok || !state.oauthClientId) {
       document.getElementById("googleSignInWrap").hidden = true;
+      setAuthMessage("err", "Cổng quản trị hiện đang tạm khóa. Vui lòng thử lại sau.");
       return;
     }
 
-    document.getElementById("oauthSetupCard").hidden = true;
     document.getElementById("googleSignInWrap").hidden = false;
 
     // Wait briefly if GIS script is still loading
@@ -1008,6 +965,7 @@
           state.accessToken = saved.accessToken;
           state.tokenExpiresAt = saved.tokenExpiresAt;
           state.user = saved.user;
+          state.userEmailHash = await Sheets.sha256Hex(saved.user.email);
           state.adminRecord = check.admin;
           showWorkspaceView();
           await loadAllAdminData();
