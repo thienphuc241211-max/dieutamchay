@@ -1363,6 +1363,35 @@
     }
     window.addEventListener("scroll", onScroll, { passive: true });
     onScroll();
+
+    // Secret Admin Access: 5 rapid taps on footer lotus emblem OR Ctrl+Shift+A
+    const secretEl = document.getElementById("secretAdminTrigger");
+    const adminTarget = ["quan", "-", "tri", ".html"].join("");
+    if (secretEl) {
+      let tapCount = 0;
+      let tapTimer = null;
+      secretEl.addEventListener("click", function () {
+        tapCount++;
+        clearTimeout(tapTimer);
+        if (tapCount >= 5) {
+          tapCount = 0;
+          window.location.href = adminTarget;
+          return;
+        }
+        tapTimer = setTimeout(function () {
+          tapCount = 0;
+        }, 2500);
+      });
+    }
+
+    document.addEventListener("keydown", function (e) {
+      const tag = (e.target && e.target.tagName) || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.ctrlKey && e.shiftKey && (e.key === "A" || e.key === "a")) {
+        e.preventDefault();
+        window.location.href = adminTarget;
+      }
+    });
   }
 
   let revealObserver = null;
